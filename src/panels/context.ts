@@ -19,7 +19,7 @@ export interface Marker {
   /** level-0 voxel, z, y, x */
   level0: [number, number, number];
   label: string;
-  kind: "zoom" | "psf";
+  kind: "zoom" | "psf" | "dog" | "dog-block";
   /** for resolution points measured per light-sheet side */
   side?: "low" | "high" | null;
 }

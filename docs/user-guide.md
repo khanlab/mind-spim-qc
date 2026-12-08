@@ -73,6 +73,22 @@ Below the views:
   sheet on that side may be out of alignment. Choose "along y" if your sheets
   travel along y, or "no" to measure the whole tissue. "Low x" and "high x" are
   sides of the image; which laser lights which side depends on the microscope.
+- **Segmentation tuning (experimental)**: try SPIMquant's DoG blob
+  segmentation (`--seg_method dog+s…r…k…`) on one patch before a full run.
+  Choose the channel and a place (one of the zooms: click a view to add one),
+  then press **Run**. For each blob size **s** (µm), the table gives the objects
+  found per mm³ at each threshold **k**; click a cell, or move the **k** slider,
+  to see the mask (magenta) over the image. **Copy** gives the `--seg_method`
+  value for SPIMquant. Each s takes a few seconds; the first run also reads 8
+  small blocks through the tissue, which set the units of k (as SPIMquant does),
+  and are marked × on the views.
+
+  The image is used as it is, without the bias field correction SPIMquant does
+  first, and the DoG grows with the brightness of the image: in a bright region
+  the same k finds more than in a dim one. Try a bright and a dim place.
+  "Normalise each block by its median" divides out the brightness of each
+  block, a rough stand-in for the correction. Treat the k found here as a
+  starting point for SPIMquant's `tune_dog` report, not a replacement.
 
 ## 4. Rate and save
 

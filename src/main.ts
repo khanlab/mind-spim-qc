@@ -19,6 +19,7 @@ import type { ChannelMetrics, FetchReply, Notice, ReadResult, Request, Source } 
 import type { AppContext, Marker } from "./panels/context";
 import { ZoomPanel } from "./panels/zooms";
 import { PsfPanel, SIDE_COLORS } from "./panels/psf";
+import { DogPanel } from "./panels/dog";
 import { rasAxisMap } from "./orientation";
 import { renderMetrics } from "./panels/metrics";
 import { folderFromEntry, folderFromFileList, folderFromHandle, type Folder } from "./folders";
@@ -411,12 +412,15 @@ function drawMarkers(ctx: CanvasRenderingContext2D, view: ViewName, t: { ox: num
     const ras = arrayToRas(state.orientation, vol.shape, ov);
     const x = t.ox + (ras[h] + 0.5) * t.sx;
     const y = t.oy + (t.height - 1 - ras[v] + 0.5) * t.sy;
-    ctx.strokeStyle = ctx.fillStyle = m.kind === "zoom" ? "#ffd60a" : m.side ? SIDE_COLORS[m.side] : "#ff6b9d";
+    ctx.strokeStyle = ctx.fillStyle =
+      m.kind === "zoom" ? "#ffd60a" : m.kind === "dog" ? "#7ae582" : m.kind === "dog-block" ? "rgba(122,229,130,.6)" : m.side ? SIDE_COLORS[m.side] : "#ff6b9d";
     ctx.beginPath();
     if (m.kind === "zoom") ctx.arc(x, y, 6, 0, 2 * Math.PI);
+    else if (m.kind === "dog") (ctx.moveTo(x, y - 7), ctx.lineTo(x + 7, y), ctx.lineTo(x, y + 7), ctx.lineTo(x - 7, y), ctx.closePath());
+    else if (m.kind === "dog-block") (ctx.moveTo(x - 4, y - 4), ctx.lineTo(x + 4, y + 4), ctx.moveTo(x + 4, y - 4), ctx.lineTo(x - 4, y + 4));
     else ctx.rect(x - 5, y - 5, 10, 10);
     ctx.stroke();
-    ctx.fillText(m.label, x + 8, y - 6);
+    if (m.kind !== "dog-block") ctx.fillText(m.label, x + 8, y - 6);
   }
 }
 
@@ -443,6 +447,7 @@ function onViewClick(view: ViewName, e: MouseEvent) {
       ? brightestDepth(vol, state.orientation, view, col, row)
       : Math.round(state.position[view] * (size[th] - 1));
   zoomPanel.addClicked(overviewToLevel0(state.info!, state.plan!, rasToArray(state.orientation, vol.shape, ras)));
+  dogPanel?.placesChanged();
 }
 window.addEventListener("resize", () => (measureViews(), render()));
 
@@ -450,6 +455,7 @@ window.addEventListener("resize", () => (measureViews(), render()));
 
 let zoomPanel: ZoomPanel | null = null;
 let psfPanel: PsfPanel | null = null;
+let dogPanel: DogPanel | null = null;
 let correlations: (number | null)[][] | null = null;
 
 function channelNames() {
@@ -465,8 +471,10 @@ function startPanels() {
     redrawViews: () => render(),
   };
   zoomPanel = new ZoomPanel(ctx, $("zoom-panel"));
-  zoomPanel.suggest();
+  // the segmentation panel offers the zooms' places once they are known
+  zoomPanel.suggest().then(() => dogPanel?.placesChanged());
   psfPanel = new PsfPanel(ctx, $("psf-panel"));
+  dogPanel = new DogPanel(ctx, $("dog-panel"), () => zoomPanel?.places() ?? []);
   correlations = null;
   showMetrics();
   call<(number | null)[][]>({ type: "correlations" }).then((m) => ((correlations = m), showMetrics()));
@@ -482,7 +490,7 @@ function showMetrics() {
 }
 
 function markers(): Marker[] {
-  return [...(zoomPanel?.markers() ?? []), ...(psfPanel?.markers() ?? [])];
+  return [...(zoomPanel?.markers() ?? []), ...(psfPanel?.markers() ?? []), ...(dogPanel?.markers() ?? [])];
 }
 
 // ---- export -----------------------------------------------------------------------
@@ -508,6 +516,7 @@ $("export").onclick = () => {
     metrics: Object.fromEntries(state.channels.map((c, i) => [channelNames()[i], c.metrics])),
     zooms: zoomPanel?.summary() ?? [],
     resolution: psfPanel?.summary() ?? null,
+    segmentation: dogPanel?.summary() ?? null,
     metadata: info.metadata,
     savedAt: new Date().toISOString(),
   };
