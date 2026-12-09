@@ -54,6 +54,7 @@ export class DogPanel {
   // ---- controls -----------------------------------------------------------------------
 
   private siteSel!: HTMLSelectElement;
+  private placesKey = "";
   private button!: HTMLButtonElement;
   private progress!: HTMLProgressElement;
   private status!: HTMLElement;
@@ -66,7 +67,6 @@ export class DogPanel {
     chSel.onchange = () => ((this.channel = Number(chSel.value)), this.invalidate());
 
     this.siteSel = el("select");
-    this.siteSel.onfocus = this.siteSel.onmousedown = () => this.refreshPlaces();
     this.siteSel.onchange = () => {
       this.place = this.places()[Number(this.siteSel.value)] ?? null;
       this.invalidate();
@@ -170,11 +170,16 @@ export class DogPanel {
     if (!this.running) this.refreshPlaces();
   }
 
-  /** The places to choose from: the zooms. */
+  /** The places to choose from: the zooms. The options are rebuilt only when the list changed,
+   * never while the dropdown is open: rebuilding them on mousedown reset the choice to the first. */
   private refreshPlaces() {
     const list = this.places();
     const current = this.place;
-    this.siteSel.replaceChildren(...list.map((p, i) => el("option", { value: String(i), textContent: p.label })));
+    const key = JSON.stringify(list.map((p) => [p.label, p.level0]));
+    if (key !== this.placesKey) {
+      this.placesKey = key;
+      this.siteSel.replaceChildren(...list.map((p, i) => el("option", { value: String(i), textContent: p.label })));
+    }
     let i = current ? list.findIndex((p) => p.level0.every((v, a) => v === current.level0[a])) : -1;
     if (i < 0 && list.length) i = 0;
     this.place = i >= 0 ? list[i] : null;
