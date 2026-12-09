@@ -79,6 +79,11 @@ export class ZoomPanel {
     return this.sites.map((s, i) => ({ level0: s.level0, label: String(i + 1), kind: "zoom" as const }));
   }
 
+  /** The zooms' places, numbered as on the views. */
+  places(): { label: string; level0: [number, number, number] }[] {
+    return this.sites.map((s, i) => ({ label: `${i + 1}. ${s.label}`, level0: s.level0 }));
+  }
+
   setChannel(c: number) {
     this.channel = c;
     (this.root.querySelector("select") as HTMLSelectElement).value = String(c);

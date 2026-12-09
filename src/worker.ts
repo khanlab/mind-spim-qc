@@ -23,6 +23,19 @@ import { measurePsf, measureSides, psfCost, psfPoints, sidePoints, type PsfResul
 import type { Shape } from "./analysis/mask";
 import { registerAffine, type Grid, type M4, type RegResult } from "./registration/affine";
 import { loadNifti } from "./registration/nifti";
+import {
+  blockStats,
+  dogScale,
+  readDogPatch,
+  readStatBlocks,
+  statBlockCentres,
+  type DogOptions,
+  type DogPatch,
+  type DogPatchState,
+  type DogScale,
+  type DogStats,
+  type KUnits,
+} from "./analysis/segtune";
 
 export type { RegResult };
 
@@ -50,6 +63,9 @@ export type Request =
   | { id: number; type: "psf"; channel: number; points: number; sides: 1 | 2 | null }
   | { id: number; type: "box"; box: Box; channel: number }
   | { id: number; type: "register"; grid: Grid; template: { anat: string; mask: string }; init?: M4 }
+  | { id: number; type: "dog-patch"; level0: Shape; channel: number; options: DogOptions }
+  | { id: number; type: "dog-scale"; s: number; kUnits: KUnits; blocks: number }
+  | { id: number; type: "dog-blocks"; channel: number; blocks: number }
   | { id: number; type: "sha256" }
   | { id: number; type: "cancel" };
 
@@ -79,13 +95,20 @@ export interface ReadResult {
   ms: number;
 }
 
-export type { ChannelMetrics, PsfResult, SidesResult, Site, Zoom };
+export type { ChannelMetrics, DogPatch, DogScale, PsfResult, SidesResult, Site, Zoom };
 
 let reader: (ImageReader & { close(): void }) | null = null;
 let plan: ReadPlan | null = null;
 let analyses: ChannelAnalysis[] = [];
 let cancelled = false;
 let mountCount = 0;
+
+// ---- DoG tuning: the patch, and the blocks for k units (read once, stats per s) ----
+let dogPatch: { state: DogPatchState; channel: number } | null = null;
+let dogBlocks: { key: string; blocks: DogPatchState[] } | null = null;
+const dogStats = new Map<string, DogStats>();
+const blocksKey = (channel: number, o: DogOptions, n: number) =>
+  JSON.stringify([channel, o.level, o.ratio, Math.max(...o.s), o.normalize, n]);
 
 // ---- folder store: files read by the main thread ----------------------------
 
@@ -131,6 +154,9 @@ async function open(source: Source) {
   reader?.close();
   reader = null;
   analyses = [];
+  dogPatch = null;
+  dogBlocks = null;
+  dogStats.clear();
   if (source.kind === "folder") {
     reader = await OmeZarrReader.open(folderStore, source.name);
     return reader.info;
@@ -245,6 +271,44 @@ self.onmessage = async (e: MessageEvent<Request | FetchReply>) => {
         plan = { level0: points.map(l0), side: points.map(() => null), split: null, bytes: psfCost(r, a.plan, points) };
       }
       reply(plan);
+    } else if (msg.type === "dog-patch") {
+      const a = analyses[msg.channel];
+      const state = await readDogPatch(need(), { plan: a.plan, mask: a.mask }, msg.level0, msg.channel, msg.options);
+      dogPatch = { state, channel: msg.channel };
+      // a copy for the page; the worker keeps its own for the scales
+      const view: DogPatch = { ...state.view, image: state.view.image.slice(), tissue: state.view.tissue.slice() };
+      reply(view, [view.image.buffer, view.tissue.buffer] as ArrayBuffer[]);
+    } else if (msg.type === "dog-blocks") {
+      // where the blocks for k units are (for the views), without reading them
+      const a = analyses[msg.channel];
+      reply(statBlockCentres(need(), { plan: a.plan, mask: a.mask }, msg.blocks));
+    } else if (msg.type === "dog-scale") {
+      if (!dogPatch) throw new Error("No patch read");
+      const { state, channel } = dogPatch;
+      const o = state.options;
+      cancelled = false;
+      const progress = (fraction: number) => self.postMessage({ type: "progress", id: msg.id, fraction } satisfies Notice);
+      let stats: DogStats | null = null;
+      if (msg.kUnits === "brain") {
+        const key = blocksKey(channel, o, msg.blocks);
+        const statKey = `${key}|${msg.s}`;
+        stats = dogStats.get(statKey) ?? null;
+        if (!stats) {
+          if (dogBlocks?.key !== key) {
+            const a = analyses[channel];
+            dogBlocks = null;
+            const blocks = await readStatBlocks(need(), { plan: a.plan, mask: a.mask }, channel, o, msg.blocks, (f) => progress(0.4 * f));
+            dogBlocks = { key, blocks };
+          }
+          if (cancelled) throw new Error("Cancelled");
+          stats = blockStats(dogBlocks.blocks, msg.s, o.ratio, (f) => progress(0.4 + 0.3 * f));
+          dogStats.set(statKey, stats);
+        }
+      }
+      if (cancelled) throw new Error("Cancelled");
+      const scale = dogScale(state, msg.s, stats);
+      progress(1);
+      reply(scale, [scale.dog.buffer, ...(scale.pool ? [scale.pool.buffer] : [])] as ArrayBuffer[]);
     } else if (msg.type === "psf") {
       const a = analyses[msg.channel];
       cancelled = false;

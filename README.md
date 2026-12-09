@@ -44,6 +44,18 @@ transposes of these, so rotating is instant.
   60-90% bands of the tissue on each side, and a side more than 20% wider along
   z on two of three measures is flagged.
 
+- **Segmentation tuning (experimental)**: SPIMquant's DoG blob segmentation
+  (`dog+s{s}r{r}k{k}`, as `dogthresh.py`) on one full-resolution patch at a
+  zoom's place, for a list of s, with k on a slider, a table of objects/mm³ per
+  s and k, and the tune report's s × k montage. The level is read as zarrnii
+  reads it (`downsample_near_isotropic`); blurs are mask-normalised, with zero
+  outside the block, and use 4th-order recursive Gaussians (within 0.06% of
+  scipy's `gaussian_filter`, truncate 4, at any sigma). k units are the median
+  and 1.4826 MAD of the DoG in blocks spread through the tissue (default 8;
+  dogthresh samples 64), or of the patch alone. No bias field correction: the
+  pool threshold is 4 × the tissue median of the patch, and an option divides
+  each block by its tissue median.
+
 ## Orientation
 
 `OrientationStringXYZ` as in SPIMquant / zarrnii: one letter per image axis X, Y, Z
@@ -72,6 +84,8 @@ Based on two scans of one brain: a 4x scan stitched in Imaris and a 1x scan conv
 npx tsx scripts/psf-probe.ts <image> [points] [channels]   # metrics and resolution estimate
 npx tsx scripts/zoom-probe.ts <image> [channel]            # zoom level, cost and timing
 npx tsx scripts/sides-probe.ts <image> [channel] [points per side] [x|y]  # light-sheet sides
+npx tsx scripts/dog-probe.ts <image> [channel] [z,y,x|bright|dim] [level] [brain|patch] [norm]  # DoG grid on a patch
+node scripts/browser-dog.mjs http://localhost:4173 <image> out.png [place] [s list] [brain|patch]  # headless check of segmentation tuning
 node scripts/browser-panels.mjs http://localhost:4173 <image> out.png  # headless check of the panels
 npx tsx scripts/render-views.ts <image.ims|folder.ome.zarr> <RAI|file> out.png [channel]  # the three views as a PNG
 node scripts/browser-smoke.mjs http://localhost:4173 <image> out.png  # headless Chromium, after `npx vite preview`
