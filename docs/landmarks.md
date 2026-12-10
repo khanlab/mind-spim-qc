@@ -12,6 +12,25 @@ The QC page works in steps on the one open image (the file is chosen once):
    page picks one by stain name, else the channel whose signal covers the most of
    the brain. Left-right cannot be judged from the fit, so the orientation must come
    from the acquisition. Accepted alignments are kept per image (file name and size).
+
+   **Register via** an MRI template for MRI with the head in the image (ABAv3 is an
+   extracted brain, and fits an in-skull MRI poorly): **MouseIn** (in vivo MP2RAGE)
+   or **DSURQE** (ex vivo, 40 µm average). The image is aligned to that template,
+   which is drawn in the views, and its fixed affine from ABAv3
+   (`public/templates/<name>/tpl-<name>_from-ABAv3_desc-affine_xfm.json`) is
+   composed, so the alignment and the protocols are still in ABAv3 space. Nudges
+   and "Refine from here" work as usual. An in-skull template is started both from
+   its brain and from its whole head, and 1.5 mm anterior and posterior of each,
+   keeping the best fit, so it takes about 20 s.
+
+   **Degrees of freedom**: 12 (affine), 9 (a size per axis, no shears) or 6 (rigid).
+   Fewer are more robust when the image and template differ in shape. The choice of
+   template and degrees of freedom is kept for the next image.
+
+   On six in vivo GRE MRIs (100 µm) with 27 placed landmarks each, the median start
+   error was 1.6–1.9 mm aligning ABAv3 directly, 200–300 µm via MouseIn and
+   210–320 µm via DSURQE, at any of the three settings (an affine fitted to the
+   landmarks themselves: 160–230 µm). `scripts/via-probe.ts` measures this.
 3. **Annotate**: appears once a landmark **protocol** (`.json`, from
    spimquant-fiducials) is loaded ("Load protocol", or drop it on the page). A
    template protocol uses the orientation from step 1 and the alignment from step 2;

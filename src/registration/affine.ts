@@ -12,10 +12,26 @@
  *   x_s = R(rot) Sh S (x_t - c_t) + c_t + t
  * with the template brain centroid c_t, log-scales S and shears Sh.
  *
- * Stages: (1) smoothed brain masks, sum of squared differences, 9 parameters
- * (contrast-free); (2, 3) mutual information of intensities, 12 parameters,
+ * Stages: (1) smoothed brain masks, sum of squared differences, up to 9 parameters
+ * (contrast-free); (2, 3) mutual information of intensities, up to 12 parameters,
  * at about 200 and 100 um. Optimiser: pattern search with step halving.
+ *
+ * Degrees of freedom: 6 (rigid: translation, rotation), 9 (+ a scale per axis)
+ * or 12 (+ shears). Fewer are more robust when the image and template differ in
+ * shape (part of the brain missing, a different contrast).
+ *
+ * A template with a head (in-skull MRI templates, such as MouseIn and DSURQE)
+ * is started two ways, from its brain mask and from its whole foreground (Otsu,
+ * as for the subject), keeping the start with the better mutual information;
+ * its first stages are rigid, and mutual information is sampled over the brain
+ * and about 0.5 mm around it, so an in-skull image is not squeezed onto an
+ * extracted brain.
  */
+
+export type Dof = 6 | 9 | 12;
+
+/** head templates: extra starts this far anterior and posterior (mm) */
+const AP_START_MM = 1.5;
 
 export type M4 = number[]; // row-major 4x4
 
@@ -428,6 +444,12 @@ export interface RegOptions {
   log?: (msg: string) => void;
   /** refine from this transform (template -> subject world): skips the start and the mask stage */
   init?: M4;
+  /** degrees of freedom (default 12) */
+  dof?: Dof;
+  /** the template image includes the head (not just the brain): match foregrounds */
+  head?: boolean;
+  /** only these starts (diagnostics) */
+  starts?: ("brain" | "head")[];
 }
 
 /**
@@ -444,51 +466,100 @@ export function registerAffine(tpl: Grid, tplMask: Grid, sub: Grid, opt: RegOpti
   const subMaskSm = blur(subMask, 0.3);
   const tpl200 = toResolution(tpl, 0.2);
   const tplMask200 = toResolution(tplMask, 0.2);
-  const tplMaskSm = blur(maskOf(tplMask200, 0.5), 0.3);
-  const mt = moments(maskOf(tplMask200, 0.5));
+  const dof = opt.dof ?? 12;
+  const nAct = (stageMax: number) => Array.from({ length: 12 }, (_, i) => i < Math.min(dof, stageMax));
   const ms = moments(subMask);
+  const steps = [0.4, 0.4, 0.4, 0.06, 0.06, 0.06, 0.05, 0.05, 0.05, 0.03, 0.03, 0.03];
+  const minS = [0.01, 0.01, 0.01, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002];
+
+  // mutual information stages. Samples inside the template brain (the background
+  // boundary is the masks' job); head templates: the brain and about 0.5 mm around it
+  // (skull, CSF), which is in every in-skull image whatever its field of view.
+  const miStage = (res: number, n: number) => {
+    const raw = blur(toResolution(sub, res), res);
+    const s = flatten(raw, maskOf(raw));
+    const tg = res >= 0.2 ? blur(tpl200, 0.1) : tpl;
+    const tm = maskOf(res >= 0.2 ? tplMask200 : tplMask, 0.5);
+    const smp = samplePoints(tg, opt.head ? maskOf(blur(tm, 0.3), 0.15) : tm, n, 11);
+    const sr = range(s.data);
+    const tr = range(smp.val);
+    const w2v = inv(s.vox2world);
+    return (T: M4) => negMI(s, w2v, T, smp, sr, tr);
+  };
+  const mi200 = miStage(0.2, 15000);
+  const mi100 = miStage(0.1, 25000);
+
   // The search is over D(p), composed with a fixed T0: T = D(p) T0. Without an
   // initial transform, T0 = identity and p starts from the moments; with one,
   // p starts at 0 and D turns about where T0 puts the template centre.
   const T0: M4 = opt.init ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const center = opt.init ? apply(T0, mt.c) : mt.c;
-  const full = (q: Params) => mul(matrixOf(q, center), T0);
-  let p: Params = opt.init ? new Array(12).fill(0) : [ms.c[0] - mt.c[0], ms.c[1] - mt.c[1], ms.c[2] - mt.c[2], 0, 0, 0,
-    Math.log(ms.sd[0] / mt.sd[0]), Math.log(ms.sd[1] / mt.sd[1]), Math.log(ms.sd[2] / mt.sd[2]), 0, 0, 0];
-  const steps = [0.4, 0.4, 0.4, 0.06, 0.06, 0.06, 0.05, 0.05, 0.05, 0.03, 0.03, 0.03];
-  const minS = [0.01, 0.01, 0.01, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002];
+  interface Cand { name: string; center: number[]; p: Params; f: number }
+  const fullOf = (center: number[]) => (q: Params) => mul(matrixOf(q, center), T0);
   let ta = performance.now();
-  let r: { p: Params; f: number; evals: number };
-  if (!opt.init) {
-    log(`init: translation ${p.slice(0, 3).map((v) => v.toFixed(2)).join(", ")} mm, scale ${p.slice(6, 9).map((v) => Math.exp(v).toFixed(2)).join(", ")}`);
-    // stage 1: masks
+  let best: Cand;
+  if (opt.init) {
+    const center = apply(T0, moments(maskOf(tplMask200, 0.5)).c);
+    const r = patternSearch((q) => mi200(fullOf(center)(q)), new Array(12).fill(0), steps.map((v) => v * 0.25), minS, nAct(12));
+    best = { name: "refine", center, p: r.p, f: r.f };
+    stages.push({ name: "MI 200 um", cost: r.f, evals: r.evals, ms: performance.now() - ta });
+    log(`MI 200 um: MI ${(-r.f).toFixed(4)} after ${r.evals} evaluations`);
+  } else {
+    // starts: the template brain matched to the image's foreground; head templates
+    // also their whole foreground (Otsu, as for the image). Which fits depends on the
+    // field of view and how bright the head is (surface coils), so both are tried and
+    // the one with the better mutual information kept.
+    let fgs: [string, Grid][] = [["brain", maskOf(tplMask200, 0.5)]];
+    if (opt.head) fgs.push(["head", maskOf(blur(tpl200, 0.2))]);
+    if (opt.starts) fgs = fgs.filter(([n]) => opt.starts!.includes(n as "brain" | "head"));
     const w2v400 = inv(subMaskSm.vox2world);
-    const sMask = samplePoints(tplMaskSm, null, 12000, 7);
-    r = patternSearch((q) => ssd(subMaskSm, w2v400, full(q), sMask), p, steps, minS,
-      [true, true, true, true, true, true, true, true, true, false, false, false]);
-    p = r.p;
-    stages.push({ name: "masks", cost: r.f, evals: r.evals, ms: performance.now() - ta });
-    log(`masks: cost ${r.f.toFixed(4)} after ${r.evals} evaluations`);
+    const cands: Cand[] = [];
+    for (const [name, fg] of fgs) {
+      ta = performance.now();
+      const mt = moments(fg);
+      const full = fullOf(mt.c);
+      // start: centroids matched; with scales, the spreads too
+      // (head templates: rigid first, the foregrounds differ in extent with the field of view)
+      const ls = (a: number) => (dof >= 9 && !opt.head ? Math.log(ms.sd[a] / mt.sd[a]) : 0);
+      const p0: Params = [ms.c[0] - mt.c[0], ms.c[1] - mt.c[1], ms.c[2] - mt.c[2], 0, 0, 0, ls(0), ls(1), ls(2), 0, 0, 0];
+      log(`start ${name} (${dof} dof): translation ${p0.slice(0, 3).map((v) => v.toFixed(2)).join(", ")} mm, scale ${p0.slice(6, 9).map((v) => Math.exp(v).toFixed(2)).join(", ")}`);
+      // stage 1: masks
+      const sMask = samplePoints(blur(fg, 0.3), null, 12000, 7);
+      const r1 = patternSearch((q) => ssd(subMaskSm, w2v400, full(q), sMask), p0, steps, minS, nAct(opt.head ? 6 : 9));
+      stages.push({ name: `masks (${name})`, cost: r1.f, evals: r1.evals, ms: performance.now() - ta });
+      log(`masks (${name}): cost ${r1.f.toFixed(4)} after ${r1.evals} evaluations`);
+      // stage 2: mutual information at 200 um. Head templates: also from 1.5 mm
+      // anterior and posterior, as the head's extent along A-P (snout, neck) varies
+      // most with the field of view and can hold the masks' fit off by that much.
+      for (const dy of opt.head ? [0, -AP_START_MM, AP_START_MM] : [0]) {
+        ta = performance.now();
+        const p1 = r1.p.slice();
+        p1[1] += dy;
+        const label = dy ? `${name}, A-P ${dy > 0 ? "+" : ""}${dy} mm` : name;
+        let r2 = patternSearch((q) => mi200(full(q)), p1, steps.map((v) => v * 0.5), minS, nAct(opt.head ? 6 : 12));
+        if (opt.head && dof > 6) {
+          const e = r2.evals;
+          r2 = patternSearch((q) => mi200(full(q)), r2.p, steps.map((v) => v * 0.25), minS, nAct(12));
+          r2.evals += e;
+        }
+        stages.push({ name: `MI 200 um (${label})`, cost: r2.f, evals: r2.evals, ms: performance.now() - ta });
+        log(`MI 200 um (${label}): MI ${(-r2.f).toFixed(4)} after ${r2.evals} evaluations`);
+        cands.push({ name: label, center: mt.c, p: r2.p, f: r2.f });
+      }
+    }
+    // the starts are compared at 100 um: the 200 um optima of wrong starts can score
+    // about as well there
+    if (cands.length > 1) for (const c of cands) c.f = mi100(fullOf(c.center)(c.p));
+    best = cands.reduce((a, c) => (c.f < a.f ? c : a));
+    if (cands.length > 1) log(`kept the ${best.name} start (MI 100 um ${cands.map((c) => (-c.f).toFixed(4)).join(", ")})`);
   }
-
-  // stages 2-3: mutual information
-  for (const [name, res, n, scaleSteps] of [["MI 200 um", 0.2, 15000, 0.5], ["MI 100 um", 0.1, 25000, 0.25]] as const) {
-    ta = performance.now();
-    const raw = blur(toResolution(sub, res), res);
-    const s = flatten(raw, maskOf(raw));
-    const tg = res >= 0.2 ? blur(tpl200, 0.1) : tpl;
-    const tm = res >= 0.2 ? tplMask200 : tplMask;
-    // samples: inside the template brain only (the background boundary is the masks' job)
-    const smp = samplePoints(tg, maskOf(tm, 0.5), n, 11);
-    const sr = range(s.data);
-    const tr = range(smp.val);
-    const w2v = inv(s.vox2world);
-    r = patternSearch((q) => negMI(s, w2v, full(q), smp, sr, tr), p,
-      steps.map((v) => v * scaleSteps * (opt.init ? 0.5 : 1)), minS, new Array(12).fill(true));
-    p = r.p;
-    stages.push({ name, cost: r.f, evals: r.evals, ms: performance.now() - ta });
-    log(`${name}: MI ${(-r.f).toFixed(4)} after ${r.evals} evaluations`);
-  }
+  // stage 3: mutual information at 100 um
+  ta = performance.now();
+  const full = fullOf(best.center);
+  const r3 = patternSearch((q) => mi100(full(q)), best.p, steps.map((v) => v * 0.25 * (opt.init ? 0.5 : 1)), minS, nAct(12));
+  const p = r3.p;
+  const center = best.center;
+  stages.push({ name: "MI 100 um", cost: r3.f, evals: r3.evals, ms: performance.now() - ta });
+  log(`MI 100 um: MI ${(-r3.f).toFixed(4)} after ${r3.evals} evaluations`);
   const T = full(p);
   // overlap of the template brain with the subject mask
   const sm2 = samplePoints(tplMask200, tplMask200, 5000, 3);

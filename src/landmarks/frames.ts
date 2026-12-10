@@ -14,6 +14,14 @@ export interface Alignment {
   voxel0_um_xyz: V3;
   /** template world (mm) -> subject world (mm, see above), row-major 4x4 */
   tpl2world: M4;
+  /**
+   * the template the image was registered to, when not `template` (an MRI
+   * template, for in-skull MRI): tpl2world is then the registration to it composed
+   * with its fixed affine from `template`
+   */
+  via?: string;
+  /** degrees of freedom of the automatic registration (6, 9 or 12) */
+  dof?: number;
   /** template world (mm) -> level-0 voxel index (x, y, z) */
   tpl2idx0: M4;
   /** image channel shown and aligned */

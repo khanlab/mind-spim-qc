@@ -21,7 +21,7 @@ import { analyseChannel, chooseSites, readZoom, type ChannelAnalysis, type Chann
 import { logCorrelation } from "./analysis/metrics";
 import { measurePsf, measureSides, psfCost, psfPoints, sidePoints, type PsfResult, type SidesResult } from "./analysis/run";
 import type { Shape } from "./analysis/mask";
-import { registerAffine, type Grid, type M4, type RegResult } from "./registration/affine";
+import { registerAffine, type Dof, type Grid, type M4, type RegResult } from "./registration/affine";
 import { loadNifti } from "./registration/nifti";
 import {
   blockStats,
@@ -62,7 +62,7 @@ export type Request =
   | { id: number; type: "psf-plan"; channel: number; points: number; sides: 1 | 2 | null }
   | { id: number; type: "psf"; channel: number; points: number; sides: 1 | 2 | null }
   | { id: number; type: "box"; box: Box; channel: number }
-  | { id: number; type: "register"; grid: Grid; template: { anat: string; mask: string }; init?: M4 }
+  | { id: number; type: "register"; grid: Grid; template: { anat: string; mask: string; head?: boolean }; init?: M4; dof?: Dof }
   | { id: number; type: "dog-patch"; level0: Shape; channel: number; options: DogOptions }
   | { id: number; type: "dog-scale"; s: number; kUnits: KUnits; blocks: number }
   | { id: number; type: "dog-blocks"; channel: number; blocks: number }
@@ -244,7 +244,7 @@ self.onmessage = async (e: MessageEvent<Request | FetchReply>) => {
       const tpl = await templateGrid(msg.template.anat);
       const mask = await templateGrid(msg.template.mask);
       const log: string[] = [];
-      const res = registerAffine(tpl, mask, msg.grid, { init: msg.init, log: (m) => log.push(m) });
+      const res = registerAffine(tpl, mask, msg.grid, { init: msg.init, dof: msg.dof, head: msg.template.head, log: (m) => log.push(m) });
       reply({ ...res, log });
     } else if (msg.type === "sites") {
       reply(chooseSites(analyses[msg.channel], need(), msg.bright, msg.dim));

@@ -1,0 +1,25 @@
+{
+ "Description": "Affine from ABAv3 world to DSURQE world (RAS mm, row-major 4x4): x_DSURQE = M x_ABAv3. The page aligns DSURQE to the image and composes this, so ABAv3 protocols can be used.",
+ "From": "ABAv3",
+ "To": "DSURQE",
+ "matrix": [
+  1.01003,
+  -0.001862,
+  0.005767,
+  0.005858,
+  0.002565,
+  1.04694,
+  -0.113044,
+  2.3266,
+  -0.002877,
+  0.154591,
+  0.927688,
+  -0.406316,
+  0.0,
+  0.0,
+  0.0,
+  1.0
+ ],
+ "Method": "greedy 12-dof affine on the 100 um ABAv3 grid: brain masks (SSD), then masked brains (NMI); scripts/make_via_templates.sh",
+ "BrainMaskDice": 0.952
+}

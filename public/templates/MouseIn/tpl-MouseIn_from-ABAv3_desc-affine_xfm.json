@@ -1,0 +1,25 @@
+{
+ "Description": "Affine from ABAv3 world to MouseIn world (RAS mm, row-major 4x4): x_MouseIn = M x_ABAv3. The page aligns MouseIn to the image and composes this, so ABAv3 protocols can be used.",
+ "From": "ABAv3",
+ "To": "MouseIn",
+ "matrix": [
+  0.992882,
+  -0.000298,
+  0.011409,
+  -0.508163,
+  0.00091,
+  1.04819,
+  0.013383,
+  0.950878,
+  -0.014462,
+  0.002723,
+  0.904031,
+  0.176043,
+  0.0,
+  0.0,
+  0.0,
+  1.0
+ ],
+ "Method": "greedy 12-dof affine on the 100 um ABAv3 grid: brain masks (SSD), then masked brains (NMI); scripts/make_via_templates.sh",
+ "BrainMaskDice": 0.947
+}
