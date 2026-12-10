@@ -109,13 +109,17 @@
     <section id="align" class="align" hidden>
       <h2>Align the template</h2>
       <p class="hint">An affine alignment of the template (ABAv3) to this image. For landmarks it only starts each view near its place: a few hundred µm off is fine.
-        Magenta: template edges; yellow: template brain outline. Click a view to move the slices.</p>
+        Magenta: template edges; yellow: template brain outline. Click a view to move the slices.
+        For an MRI with the head in it, register via an in-skull MRI template (MouseIn, for in vivo MRI): the image is aligned to it, and its fixed alignment to ABAv3 carries the landmarks over.</p>
       <p id="align-warning" class="warning"></p>
       <p id="align-status" class="status"></p>
       <div class="align-layout">
         <div id="align-views" class="lm-views"></div>
         <div class="align-side">
           <label class="align-row"><span>Channel</span><select id="align-channel"></select></label>
+          <label class="align-row"><span>Register via</span><select id="align-via"></select></label>
+          <label class="align-row" title="6: rigid (move, turn); 9: + a size per axis; 12: + shears. Fewer are more robust when the image and template differ in shape."><span>Degrees of freedom</span><select id="align-dof">
+            <option value="12">12 (affine)</option><option value="9">9 (+ size per axis)</option><option value="6">6 (rigid)</option></select></label>
           <p class="hint">Align on a channel that shows the anatomy (nuclear stain or autofluorescence), not a sparse stain.
             Left–right cannot be judged from the fit: a mirrored orientation (e.g. LAI for RAI) fits almost as well, so take the orientation from the acquisition.</p>
           <div id="align-controls"></div>

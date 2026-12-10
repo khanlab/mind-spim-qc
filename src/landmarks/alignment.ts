@@ -6,13 +6,18 @@
  *
  * Subject world (mm, RAS) = R (i0 * v0): the orientation's axis directions R,
  * level-0 voxel index i0, level-0 voxel size v0; origin at voxel 0.
+ *
+ * Via template: the image can instead be registered to another template (an
+ * in-skull MRI template, for MRI: the extracted-brain ABAv3 does not fit a head),
+ * and that template's fixed affine from ABAv3 is composed, so the alignment is
+ * still ABAv3 -> image (T = T_via A). The views then show the via template.
  */
 import { app, anatomyChannel, emit, on, setStep } from "../app";
 import { call } from "../client";
 import { getRecord, updateRecord } from "../imagestore";
 import { isValid } from "../orientation";
 import type { Box, ImageInfo, Volume } from "../readers/types";
-import { apply, applyVec, inv, mul, sample, type Grid, type M4, type RegResult } from "../registration/affine";
+import { apply, applyVec, inv, mul, sample, type Dof, type Grid, type M4, type RegResult } from "../registration/affine";
 import { loadNifti } from "../registration/nifti";
 import { VIEWS, VIEW_LABELS } from "../views";
 import {
@@ -28,7 +33,8 @@ export interface AlignContext {
   channel: number;
   imageName: string;
   orientation: string;
-  template: { name: string; anat: string; mask: string };
+  /** the protocol template (ABAv3): the alignment maps its world to the image */
+  template: { name: string };
   call<T>(body: any): Promise<T>;
   saved?: Alignment | null;
 }
@@ -62,11 +68,15 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
   const n = shapeXYZ(info, level);
   const box: Box = { level, start: [0, 0, 0], stop: [n[2], n[1], n[0]] };
   let channel = ctx.channel;
-  const [vol, tAnat, tMask] = await Promise.all([
+  const TEMPLATES = await loadTemplates();
+  let via = ctx.saved ? (ctx.saved.via ?? ctx.template.name) : lastChoice().via;
+  if (!TEMPLATES[via]) via = ctx.template.name;
+  let dof: Dof = ((ctx.saved ? ctx.saved.dof : lastChoice().dof) ?? 12) as Dof;
+  const [vol, shown] = await Promise.all([
     ctx.call<Volume>({ type: "box", box, channel }),
-    loadNifti(ctx.template.anat),
-    loadNifti(ctx.template.mask),
+    loadShown(TEMPLATES[via]),
   ]);
+  let { tpl, tplMask, tplW2V, tplCentre, A } = shown;
   let block: Block = { box, data: vol.data };
   const f = levelFactor(info, level);
   const levelToIdx0: M4 = [f[0], 0, 0, (f[0] - 1) / 2, 0, f[1], 0, (f[1] - 1) / 2, 0, 0, f[2], (f[2] - 1) / 2, 0, 0, 0, 1];
@@ -83,22 +93,23 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
     subWindow = null;
     await runAuto();
   };
-  const tpl: Grid = { dims: tAnat.dims, data: tAnat.data, vox2world: tAnat.affine };
-  const tplMask: Grid = { dims: tMask.dims, data: tMask.data, vox2world: tMask.affine };
-  const tplW2V = inv(tpl.vox2world);
-  // template brain centre (world), for turning and scaling about it
-  let cs = [0, 0, 0];
-  let cn = 0;
-  for (let k = 0; k < tMask.data.length; k++) {
-    if (tMask.data[k] < 0.5) continue;
-    const x = k % tMask.dims[0];
-    const y = Math.floor(k / tMask.dims[0]) % tMask.dims[1];
-    const z = Math.floor(k / (tMask.dims[0] * tMask.dims[1]));
-    const w = apply(tMask.affine, [x, y, z]);
-    cs = cs.map((v, i) => v + w[i]);
-    cn++;
-  }
-  const tplCentre = cs.map((v) => v / cn);
+  const viaSel = $<HTMLSelectElement>("align-via");
+  viaSel.replaceChildren(...Object.entries(TEMPLATES).map(([k, t]) => new Option(t.label, k)));
+  viaSel.value = via;
+  const dofSel = $<HTMLSelectElement>("align-dof");
+  dofSel.value = String(dof);
+  viaSel.onchange = async () => {
+    via = viaSel.value;
+    saveChoice(via, dof);
+    status(`Loading ${via}…`);
+    ({ tpl, tplMask, tplW2V, tplCentre, A } = await loadShown(TEMPLATES[via]));
+    await runAuto();
+  };
+  dofSel.onchange = async () => {
+    dof = Number(dofSel.value) as Dof;
+    saveChoice(via, dof);
+    await runAuto();
+  };
 
   let T: M4 = ctx.saved?.tpl2world ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   let method = ctx.saved ? "loaded" : "auto";
@@ -132,7 +143,7 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
   };
   let subWindow: [number, number] | null = null;
   const draw = () => {
-    const toTpl = mul(tplW2V, inv(T));
+    const toTpl = mul(tplW2V, mul(A, inv(T))); // subject world -> shown template voxel
     for (const { name, c } of canvases) {
       const s = samplingOf(name);
       const img = new Float32Array(PX * PX).fill(NaN);
@@ -193,7 +204,7 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
     };
 
   // ---- nudges: in subject world (RAS), about where the template centre lands
-  const centre = () => apply(T, tplCentre);
+  const centre = () => apply(mul(T, inv(A)), tplCentre);
   const about = (Mc: number[][]) => {
     const c = centre();
     const m: M4 = [Mc[0][0], Mc[0][1], Mc[0][2], 0, Mc[1][0], Mc[1][1], Mc[1][2], 0, Mc[2][0], Mc[2][1], Mc[2][2], 0, 0, 0, 0, 1];
@@ -253,12 +264,16 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
     status(init ? "Refining from the current alignment…" : "Aligning the template automatically…");
     const t0 = performance.now();
     try {
-      const r = await ctx.call<RegResult & { log: string[] }>({ type: "register", grid, template: { anat: ctx.template.anat, mask: ctx.template.mask }, init });
-      T = r.T;
+      const t = TEMPLATES[via];
+      const r = await ctx.call<RegResult & { log: string[] }>({
+        type: "register", grid, template: { anat: t.anat, mask: t.mask, head: t.head }, dof,
+        init: init ? mul(init, inv(A)) : undefined,
+      });
+      T = mul(r.T, A); // ABAv3 -> via -> image
       overlap = r.overlap;
       method = init ? `${method} + refined` : "auto";
       if (!init) nudges = [];
-      status(`Done in ${((performance.now() - t0) / 1000).toFixed(1)} s. Check the outline (magenta: template edges, yellow: template brain) and nudge if needed, then accept.`);
+      status(`Done in ${((performance.now() - t0) / 1000).toFixed(1)} s${via !== ctx.template.name ? ` (via ${via}, ${dof} dof)` : ` (${dof} dof)`}. Check the outline (magenta: template edges, yellow: template brain) and nudge if needed, then accept.`);
     } catch (e) {
       status(`Automatic alignment failed: ${(e as Error).message}. Nudge the template into place by hand.`);
     }
@@ -276,17 +291,18 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
   };
   $("align-header").hidden = !headerT;
   $("align-header").onclick = useHeader;
+  const record = (): Alignment => ({
+    template: ctx.template.name, image: ctx.imageName, orientation: o, voxel0_um_xyz: v0,
+    tpl2world: T, tpl2idx0: mul(inv(toWorld), T), ...(via !== ctx.template.name ? { via } : {}), dof,
+    channel, method, nudges, overlap, created: new Date().toISOString(),
+  });
   $("align-auto").onclick = () => void runAuto();
   $("align-refine").onclick = () => void runAuto(T);
   $("align-accept").onclick = () => {
-    done({
-      template: ctx.template.name, image: ctx.imageName, orientation: o, voxel0_um_xyz: v0,
-      tpl2world: T, tpl2idx0: mul(inv(toWorld), T), channel, method, nudges, overlap, created: new Date().toISOString(),
-    });
+    done(record());
   };
   $("align-save").onclick = () => {
-    const al: Alignment = { template: ctx.template.name, image: ctx.imageName, orientation: o, voxel0_um_xyz: v0,
-      tpl2world: T, tpl2idx0: mul(inv(toWorld), T), channel, method, nudges, overlap, created: new Date().toISOString() };
+    const al = record();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(al, null, 1)], { type: "application/json" }));
     a.download = `${ctx.imageName.replace(/\.(ims|ozx|zip|ome\.zarr|zarr|nii\.gz|nii)$/i, "").replace(/_[A-Za-z0-9]+$/, "")}_from-${ctx.template.name}_to-image_desc-affine_xfm.json`;
@@ -305,13 +321,75 @@ const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 // ---- the step -------------------------------------------------------------------------
 
 
-export const TEMPLATES: Record<string, { anat: string; mask: string }> = {
-  ABAv3: {
-    anat: new URL("templates/ABAv3/tpl-ABAv3_res-100um_anat.nii.gz", location.href).href,
-    mask: new URL("templates/ABAv3/tpl-ABAv3_res-100um_desc-brain_mask.nii.gz", location.href).href,
-  },
-};
+/**
+ * A template to register to, as listed in public/templates/templates.json (paths
+ * relative to public/templates/; here resolved to URLs). ABAv3 is the protocols'
+ * template; the others are via templates. See docs/templates.md to add one.
+ */
+export interface TemplateAssets {
+  /** shown in the "Register via" menu */
+  label: string;
+  anat: string;
+  mask: string;
+  /** the image includes the head (in-skull MRI templates) */
+  head?: boolean;
+  /** via templates: their affine from ABAv3 world (tpl-<name>_from-ABAv3_desc-affine_xfm.json) */
+  fromABAv3?: string;
+}
+
+let templatesP: Promise<Record<string, TemplateAssets>> | null = null;
+/** The templates of public/templates/templates.json, with URLs. */
+export function loadTemplates(): Promise<Record<string, TemplateAssets>> {
+  const base = new URL("templates/", location.href);
+  templatesP ??= fetch(new URL("templates.json", base)).then((r) => {
+    if (!r.ok) throw new Error(`Cannot load templates/templates.json: ${r.status}`);
+    return r.json();
+  }).then((m: Record<string, TemplateAssets>) => {
+    const url = (p?: string) => (p ? new URL(p, base).href : undefined);
+    return Object.fromEntries(Object.entries(m).map(([k, t]) => [k, { ...t, anat: url(t.anat)!, mask: url(t.mask)!, fromABAv3: url(t.fromABAv3) }]));
+  });
+  return templatesP;
+}
 export const DEFAULT_TEMPLATE = "ABAv3";
+
+const IDENTITY: M4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+/** The template shown and registered to, its brain centre, and A: ABAv3 world -> its world. */
+async function loadShown(t: TemplateAssets) {
+  const [an, mk, A] = await Promise.all([
+    loadNifti(t.anat),
+    loadNifti(t.mask),
+    t.fromABAv3 ? fetch(t.fromABAv3).then((r) => r.json()).then((j) => j.matrix as M4) : Promise.resolve(IDENTITY),
+  ]);
+  const tpl: Grid = { dims: an.dims, data: an.data, vox2world: an.affine };
+  const tplMask: Grid = { dims: mk.dims, data: mk.data, vox2world: mk.affine };
+  // template brain centre (world), for turning and scaling about it
+  let cs = [0, 0, 0];
+  let cn = 0;
+  for (let k = 0; k < mk.data.length; k++) {
+    if (mk.data[k] < 0.5) continue;
+    const x = k % mk.dims[0];
+    const y = Math.floor(k / mk.dims[0]) % mk.dims[1];
+    const z = Math.floor(k / (mk.dims[0] * mk.dims[1]));
+    const w = apply(mk.affine, [x, y, z]);
+    cs = cs.map((v, i) => v + w[i]);
+    cn++;
+  }
+  return { tpl, tplMask, tplW2V: inv(tpl.vox2world), tplCentre: cs.map((v) => v / cn), A };
+}
+
+/** The via template and dof chosen last, for the next image (MRI sessions come in batches). */
+const CHOICE_KEY = "spimqc.align.choice";
+function lastChoice(): { via: string; dof: number } {
+  try {
+    return { via: DEFAULT_TEMPLATE, dof: 12, ...JSON.parse(localStorage.getItem(CHOICE_KEY) ?? "{}") };
+  } catch {
+    return { via: DEFAULT_TEMPLATE, dof: 12 };
+  }
+}
+function saveChoice(via: string, dof: number) {
+  localStorage.setItem(CHOICE_KEY, JSON.stringify({ via, dof }));
+}
 
 /** what the step was built for: image and orientation */
 let builtFor = "";
@@ -347,7 +425,7 @@ on("step", () => {
   const saved = app.alignments[t] ?? null;
   void runAlignment({
     info: app.info, channel: saved?.channel ?? anatomyChannel(), imageName: app.name, orientation: app.orientation,
-    template: { name: t, ...TEMPLATES[t] }, call: call as AlignContext["call"], saved,
+    template: { name: t }, call: call as AlignContext["call"], saved,
   }, (al) => {
     app.alignments[al.template] = al;
     const rec = getRecord(app.name, app.info!.levels[0].shape);
