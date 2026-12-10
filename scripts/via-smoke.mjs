@@ -3,7 +3,7 @@
 // alignment and, with placed landmarks, prints the start error of the ABAv3
 // protocol's points.
 //   node scripts/via-smoke.mjs BASE_URL image.nii.gz outdir [protocol.json landmarks.tsv] [via/dof ...]
-//   e.g. ... MouseIn/12 MouseIn/6 DSURQE/9
+//   e.g. ... MouseIn/12 MouseIn/6
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 const [base, image, outdir, ...rest] = process.argv.slice(2);

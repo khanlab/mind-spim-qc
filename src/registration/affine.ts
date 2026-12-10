@@ -20,7 +20,7 @@
  * or 12 (+ shears). Fewer are more robust when the image and template differ in
  * shape (part of the brain missing, a different contrast).
  *
- * A template with a head (in-skull MRI templates, such as MouseIn and DSURQE)
+ * A template with a head (in-skull MRI templates, such as MouseIn)
  * is started two ways, from its brain mask and from its whole foreground (Otsu,
  * as for the subject), keeping the start with the better mutual information;
  * its first stages are rigid, and mutual information is sampled over the brain

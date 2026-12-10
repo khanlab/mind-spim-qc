@@ -1,0 +1,14 @@
+{
+ "ABAv3": {
+  "label": "ABAv3 (directly)",
+  "anat": "ABAv3/tpl-ABAv3_res-100um_anat.nii.gz",
+  "mask": "ABAv3/tpl-ABAv3_res-100um_desc-brain_mask.nii.gz"
+ },
+ "MouseIn": {
+  "label": "MouseIn (in vivo MRI)",
+  "anat": "MouseIn/tpl-MouseIn_res-150um_anat.nii.gz",
+  "mask": "MouseIn/tpl-MouseIn_res-150um_desc-brain_mask.nii.gz",
+  "head": true,
+  "fromABAv3": "MouseIn/tpl-MouseIn_from-ABAv3_desc-affine_xfm.json"
+ }
+}

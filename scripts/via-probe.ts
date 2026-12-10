@@ -1,9 +1,9 @@
 // Start error of the template alignment on NIfTI images with placed landmarks:
-// runs registerAffine in Node, directly to ABAv3 or via MouseIn / DSURQE, at 6, 9
-// and 12 dof, and compares where the ABAv3 protocol's points land with the
+// runs registerAffine in Node, directly to ABAv3 or via each template of
+// public/templates/templates.json, at 6, 9 and 12 dof, and compares where the ABAv3 protocol's points land with the
 // rater's placements.
 //   npx tsx scripts/via-probe.ts PROTOCOL.json IMAGE.nii.gz:LANDMARKS.tsv [...]
-// Configurations: VIA_PROBE_CONFIGS="ABAv3/12,MouseIn/9" (default: all).
+// Configurations: VIA_PROBE_CONFIGS="ABAv3/12,MouseIn/9" (default: every template at 12, 9, 6).
 import { readFileSync, writeFileSync } from "node:fs";
 import { apply, inv, mul, registerAffine, type Dof, type Grid, type M4 } from "../src/registration/affine";
 import { gunzip, parseNifti } from "../src/registration/nifti";
@@ -17,16 +17,16 @@ const load = async (p: string): Promise<Grid & { affine: M4 }> => {
   const n = parseNifti(await gunzip(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer));
   return { dims: n.dims, data: n.data, vox2world: n.affine, affine: n.affine };
 };
+// the templates the page offers (public/templates/templates.json)
 const T = "public/templates";
-const templates: Record<string, { anat: string; mask: string; head: boolean; fromABA?: M4 }> = {
-  ABAv3: { anat: `${T}/ABAv3/tpl-ABAv3_res-100um_anat.nii.gz`, mask: `${T}/ABAv3/tpl-ABAv3_res-100um_desc-brain_mask.nii.gz`, head: false },
-  MouseIn: { anat: `${T}/MouseIn/tpl-MouseIn_res-150um_anat.nii.gz`, mask: `${T}/MouseIn/tpl-MouseIn_res-150um_desc-brain_mask.nii.gz`, head: true },
-  DSURQE: { anat: `${T}/DSURQE/tpl-DSURQE_res-100um_anat.nii.gz`, mask: `${T}/DSURQE/tpl-DSURQE_res-100um_desc-brain_mask.nii.gz`, head: true },
-};
-for (const k of ["MouseIn", "DSURQE"])
-  templates[k].fromABA = JSON.parse(readFileSync(`${T}/${k}/tpl-${k}_from-ABAv3_desc-affine_xfm.json`, "utf8")).matrix;
+const manifest: Record<string, { anat: string; mask: string; head?: boolean; fromABAv3?: string }> =
+  JSON.parse(readFileSync(`${T}/templates.json`, "utf8"));
+const templates = Object.fromEntries(Object.entries(manifest).map(([k, t]) => [k, {
+  anat: `${T}/${t.anat}`, mask: `${T}/${t.mask}`, head: !!t.head,
+  fromABA: t.fromABAv3 ? (JSON.parse(readFileSync(`${T}/${t.fromABAv3}`, "utf8")).matrix as M4) : undefined,
+}]));
 
-const configs = (process.env.VIA_PROBE_CONFIGS ?? "ABAv3/12,ABAv3/9,ABAv3/6,MouseIn/12,MouseIn/9,MouseIn/6,DSURQE/12,DSURQE/9,DSURQE/6")
+const configs = (process.env.VIA_PROBE_CONFIGS ?? Object.keys(templates).flatMap((t) => [12, 9, 6].map((d) => `${t}/${d}`)).join(","))
   .split(",").map((c) => { const [t, d] = c.split("/"); return { t, dof: Number(d) as Dof }; });
 const grids: Record<string, { anat: Grid; mask: Grid }> = {};
 for (const { t } of configs) grids[t] ??= { anat: await load(templates[t].anat), mask: await load(templates[t].mask) };

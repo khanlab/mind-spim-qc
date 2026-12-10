@@ -34,7 +34,7 @@ export interface AlignContext {
   imageName: string;
   orientation: string;
   /** the protocol template (ABAv3): the alignment maps its world to the image */
-  template: { name: string; anat: string; mask: string };
+  template: { name: string };
   call<T>(body: any): Promise<T>;
   saved?: Alignment | null;
 }
@@ -68,12 +68,13 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
   const n = shapeXYZ(info, level);
   const box: Box = { level, start: [0, 0, 0], stop: [n[2], n[1], n[0]] };
   let channel = ctx.channel;
+  const TEMPLATES = await loadTemplates();
   let via = ctx.saved ? (ctx.saved.via ?? ctx.template.name) : lastChoice().via;
   if (!TEMPLATES[via]) via = ctx.template.name;
   let dof: Dof = ((ctx.saved ? ctx.saved.dof : lastChoice().dof) ?? 12) as Dof;
   const [vol, shown] = await Promise.all([
     ctx.call<Volume>({ type: "box", box, channel }),
-    loadShown(via),
+    loadShown(TEMPLATES[via]),
   ]);
   let { tpl, tplMask, tplW2V, tplCentre, A } = shown;
   let block: Block = { box, data: vol.data };
@@ -101,7 +102,7 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
     via = viaSel.value;
     saveChoice(via, dof);
     status(`Loading ${via}…`);
-    ({ tpl, tplMask, tplW2V, tplCentre, A } = await loadShown(via));
+    ({ tpl, tplMask, tplW2V, tplCentre, A } = await loadShown(TEMPLATES[via]));
     await runAuto();
   };
   dofSel.onchange = async () => {
@@ -320,7 +321,13 @@ const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 // ---- the step -------------------------------------------------------------------------
 
 
+/**
+ * A template to register to, as listed in public/templates/templates.json (paths
+ * relative to public/templates/; here resolved to URLs). ABAv3 is the protocols'
+ * template; the others are via templates. See docs/templates.md to add one.
+ */
 export interface TemplateAssets {
+  /** shown in the "Register via" menu */
   label: string;
   anat: string;
   mask: string;
@@ -329,39 +336,26 @@ export interface TemplateAssets {
   /** via templates: their affine from ABAv3 world (tpl-<name>_from-ABAv3_desc-affine_xfm.json) */
   fromABAv3?: string;
 }
-const asset = (p: string) => new URL(`templates/${p}`, location.href).href;
-/**
- * Templates to register to. ABAv3 is the protocols' template; the others are via
- * templates, made by scripts/make_via_templates.sh from SPIMquant's.
- */
-export const TEMPLATES: Record<string, TemplateAssets> = {
-  ABAv3: {
-    label: "ABAv3 (directly)",
-    anat: asset("ABAv3/tpl-ABAv3_res-100um_anat.nii.gz"),
-    mask: asset("ABAv3/tpl-ABAv3_res-100um_desc-brain_mask.nii.gz"),
-  },
-  MouseIn: {
-    label: "MouseIn (in vivo MRI)",
-    anat: asset("MouseIn/tpl-MouseIn_res-150um_anat.nii.gz"),
-    mask: asset("MouseIn/tpl-MouseIn_res-150um_desc-brain_mask.nii.gz"),
-    head: true,
-    fromABAv3: asset("MouseIn/tpl-MouseIn_from-ABAv3_desc-affine_xfm.json"),
-  },
-  DSURQE: {
-    label: "DSURQE (ex vivo MRI)",
-    anat: asset("DSURQE/tpl-DSURQE_res-100um_anat.nii.gz"),
-    mask: asset("DSURQE/tpl-DSURQE_res-100um_desc-brain_mask.nii.gz"),
-    head: true,
-    fromABAv3: asset("DSURQE/tpl-DSURQE_from-ABAv3_desc-affine_xfm.json"),
-  },
-};
+
+let templatesP: Promise<Record<string, TemplateAssets>> | null = null;
+/** The templates of public/templates/templates.json, with URLs. */
+export function loadTemplates(): Promise<Record<string, TemplateAssets>> {
+  const base = new URL("templates/", location.href);
+  templatesP ??= fetch(new URL("templates.json", base)).then((r) => {
+    if (!r.ok) throw new Error(`Cannot load templates/templates.json: ${r.status}`);
+    return r.json();
+  }).then((m: Record<string, TemplateAssets>) => {
+    const url = (p?: string) => (p ? new URL(p, base).href : undefined);
+    return Object.fromEntries(Object.entries(m).map(([k, t]) => [k, { ...t, anat: url(t.anat)!, mask: url(t.mask)!, fromABAv3: url(t.fromABAv3) }]));
+  });
+  return templatesP;
+}
 export const DEFAULT_TEMPLATE = "ABAv3";
 
 const IDENTITY: M4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 /** The template shown and registered to, its brain centre, and A: ABAv3 world -> its world. */
-async function loadShown(name: string) {
-  const t = TEMPLATES[name];
+async function loadShown(t: TemplateAssets) {
   const [an, mk, A] = await Promise.all([
     loadNifti(t.anat),
     loadNifti(t.mask),
@@ -431,7 +425,7 @@ on("step", () => {
   const saved = app.alignments[t] ?? null;
   void runAlignment({
     info: app.info, channel: saved?.channel ?? anatomyChannel(), imageName: app.name, orientation: app.orientation,
-    template: { name: t, ...TEMPLATES[t] }, call: call as AlignContext["call"], saved,
+    template: { name: t }, call: call as AlignContext["call"], saved,
   }, (al) => {
     app.alignments[al.template] = al;
     const rec = getRecord(app.name, app.info!.levels[0].shape);
