@@ -447,7 +447,6 @@ function onViewClick(view: ViewName, e: MouseEvent) {
       ? brightestDepth(vol, state.orientation, view, col, row)
       : Math.round(state.position[view] * (size[th] - 1));
   zoomPanel.addClicked(overviewToLevel0(state.info!, state.plan!, rasToArray(state.orientation, vol.shape, ras)));
-  dogPanel?.placesChanged();
 }
 window.addEventListener("resize", () => (measureViews(), render()));
 
@@ -471,8 +470,9 @@ function startPanels() {
     redrawViews: () => render(),
   };
   zoomPanel = new ZoomPanel(ctx, $("zoom-panel"));
-  // the segmentation panel offers the zooms' places once they are known
-  zoomPanel.suggest().then(() => dogPanel?.placesChanged());
+  // the segmentation panel offers the zooms' places, kept in step as zooms are added and removed
+  zoomPanel.onPlacesChanged = () => dogPanel?.placesChanged();
+  zoomPanel.suggest();
   psfPanel = new PsfPanel(ctx, $("psf-panel"));
   dogPanel = new DogPanel(ctx, $("dog-panel"), () => zoomPanel?.places() ?? []);
   correlations = null;

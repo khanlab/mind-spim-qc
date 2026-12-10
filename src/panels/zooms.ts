@@ -75,6 +75,9 @@ export class ZoomPanel {
   private status: HTMLElement;
   private grid: HTMLElement;
 
+  /** Called when a zoom is added or removed. */
+  onPlacesChanged: () => void = () => {};
+
   markers(): Marker[] {
     return this.sites.map((s, i) => ({ level0: s.level0, label: String(i + 1), kind: "zoom" as const }));
   }
@@ -108,6 +111,7 @@ export class ZoomPanel {
     const site: Site = { label, level0, zooms: new Map(), z: 0.5, card };
     this.sites.push(site);
     this.grid.append(card);
+    this.onPlacesChanged();
     this.ctx.redrawViews();
     this.load(site);
     this.render(site);
@@ -117,6 +121,7 @@ export class ZoomPanel {
     this.sites = this.sites.filter((s) => s !== site);
     site.card.remove();
     this.sites.forEach((s) => this.render(s));
+    this.onPlacesChanged();
     this.ctx.redrawViews();
   }
 
