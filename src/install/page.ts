@@ -2,6 +2,8 @@
 
 import { detectPlatform, installCommand, latestRelease, runCommand, updateCommand, uvInstallCommand, type InstallOptions, type Platform } from "../stitch/command";
 
+import { initHelper } from "../helper/status";
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let version: string | null = null;
@@ -63,3 +65,4 @@ async function init() {
 }
 
 void init();
+void initHelper();

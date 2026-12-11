@@ -1,6 +1,8 @@
 /** Raw Blaze tiles: checks, acquisition summary, tile montage, full-resolution views, spimprep command. */
 
 import { folderFromEntry, folderFromFileList, folderFromHandle, type Folder } from "../folders";
+import { helperFolder, HelperError, type SourceFolder } from "../helper/helper";
+import { initHelper, onHelper } from "../helper/status";
 import { fileKey, parseOme, placeTiles, scanBlazeFolder, type BlazeFiles, type OmeInfo, type TilePlacement } from "./blaze";
 import { checkAcquisition, diskEstimate, formatBytes } from "./checks";
 import { cleanPath, defaultOutput, detectPlatform, runCommand, type OutputFormat, type Platform } from "./command";
@@ -18,12 +20,12 @@ interface TileResult {
 }
 
 interface Dataset {
-  folder: Folder;
+  folder: SourceFolder;
   files: BlazeFiles;
   ome: OmeInfo;
   layout: StackLayout;
   size0: number;
-  fileObjects: Map<string, File>;
+  sources: Map<string, ByteSource>;
   tiles: TilePlacement[];
   height: number;
   width: number;
@@ -53,7 +55,20 @@ function status(text: string, error = false) {
 
 // ---- opening a folder --------------------------------------------------------------
 
-async function open(folder: Folder) {
+/** A dropped or chosen folder, read through File objects. */
+function droppedFolder(folder: Folder): SourceFolder {
+  return {
+    name: folder.name,
+    path: null,
+    list: () => folder.list(),
+    source: async (name) => {
+      const f = await folder.read(name);
+      return f ? fileSource(f) : null;
+    },
+  };
+}
+
+async function open(folder: SourceFolder) {
   generation++;
   results.clear();
   ownLayouts.clear();
@@ -64,27 +79,27 @@ async function open(folder: Folder) {
   try {
     const names = await folder.list();
     const files = scanBlazeFolder(names);
-    const fileObjects = new Map<string, File>();
+    const sources = new Map<string, ByteSource>();
     const all = [...files.files.values()];
     let done = 0;
     await pool(all, 16, async (name) => {
-      const f = await folder.read(name);
-      if (f) fileObjects.set(name, f);
+      const f = await folder.source(name);
+      if (f) sources.set(name, f);
       if (++done % 50 === 0) status(`Listing files… ${done} / ${all.length}`);
     });
     let measurement: Measurement | null = null;
     if (files.measurementInfo) {
-      const mf = await folder.read(files.measurementInfo);
-      if (mf) measurement = summarize(parseMeasurementInfo(decodeMeasurementInfo(await mf.arrayBuffer())));
+      const mf = await folder.source(files.measurementInfo);
+      if (mf) measurement = summarize(parseMeasurementInfo(decodeMeasurementInfo(await mf.read(0, mf.size))));
     }
-    const first = all.map((n) => fileObjects.get(n)).find(Boolean);
+    const first = all.map((n) => sources.get(n)).find(Boolean);
     if (!first) {
       showChecks(checkAcquisition({ files, ome: null, measurement, sizes: new Map(), minimumSize: null, unplaced: [] }));
       status(files.perPlane ? "This folder has one file per plane, which is not supported." : "No Blaze tile files (…_Blaze[NN x NN]_CNN.ome.tif) in this folder.", true);
       return;
     }
     status("Reading the OME metadata…");
-    const src0 = fileSource(first);
+    const src0 = first;
     const h0 = await readHeader(src0);
     const ome = parseOme((await readIfd(src0, h0, h0.firstIfd, true)).description ?? "");
     const layout = await stackLayout(src0, ome.sizeZ);
@@ -92,9 +107,9 @@ async function open(folder: Folder) {
     const longest = Math.max(height, width);
     const factor = Math.max(1, Math.ceil(longest / 1600));
     const depths = [0.1, 0.3, 0.5, 0.7, 0.9].map((q) => Math.min(layout.pages - 1, Math.round(q * (layout.pages - 1))));
-    ds = { folder, files, ome, layout, size0: first.size, fileObjects, tiles, height, width, measurement, depths, factor };
+    ds = { folder, files, ome, layout, size0: first.size, sources, tiles, height, width, measurement, depths, factor };
 
-    const sizes = new Map([...fileObjects].map(([n, f]) => [n, f.size]));
+    const sizes = new Map([...sources].map(([n, f]) => [n, f.size]));
     showChecks(checkAcquisition({ files, ome, measurement, sizes, minimumSize: minimumSize(layout), unplaced }));
     showInfo(sizes);
     showAcquisition();
@@ -223,10 +238,10 @@ const tileName = (t: TilePlacement) => `[${t.tx} x ${t.ty}]`;
 
 function layoutFor(name: string): Promise<StackLayout> {
   const d = ds!;
-  const f = d.fileObjects.get(name)!;
+  const f = d.sources.get(name)!;
   if (f.size === d.size0) return Promise.resolve(d.layout);
   if (!ownLayouts.has(name)) {
-    const src = fileSource(f);
+    const src = f;
     ownLayouts.set(name, hasLayout(src, d.layout).then((same) => (same ? d.layout : stackLayout(src, d.ome.sizeZ))));
   }
   return ownLayouts.get(name)!;
@@ -262,8 +277,8 @@ async function readCurrent() {
     async (t) => {
       const name = d.files.files.get(fileKey(t.tx, t.ty, c));
       try {
-        if (!name || !d.fileObjects.has(name)) throw new Error("file missing");
-        const src = fileSource(d.fileObjects.get(name)!);
+        if (!name || !d.sources.has(name)) throw new Error("file missing");
+        const src = d.sources.get(name)!;
         const layout = await layoutFor(name);
         if (z >= layout.pages) throw new Error(`only ${layout.pages} planes`);
         const plane = await readPlane(src, layout, z);
@@ -486,7 +501,7 @@ async function showTile() {
   const key = `${name}|${z}`;
   if (planeCache?.key !== key) {
     const layout = await layoutFor(name);
-    const data = await readPlane(fileSource(d.fileObjects.get(name)!), layout, z);
+    const data = await readPlane(d.sources.get(name)!, layout, z);
     planeCache = { key, data, w: layout.width, h: layout.height };
   }
   drawPlane();
@@ -522,7 +537,7 @@ async function readSide() {
   const name = d.files.files.get(fileKey(sel.tile.tx, sel.tile.ty, c));
   if (!name) return;
   const layout = await layoutFor(name);
-  const src: ByteSource = fileSource(d.fileObjects.get(name)!);
+  const src: ByteSource = d.sources.get(name)!;
   const band = Math.min(16, layout.height);
   const row0 = Math.max(0, Math.min(layout.height - band, sel.row - band / 2));
   const step = Math.max(1, Math.ceil(layout.pages / 512));
@@ -615,6 +630,8 @@ function setupRun() {
   );
   $<HTMLInputElement>("run-output").value = "";
   $<HTMLInputElement>("run-output").dataset.auto = "1";
+  // opened through the helper: the real path is known
+  if (d.folder.path) $<HTMLInputElement>("run-input").value = d.folder.path;
   updateCommand();
 }
 
@@ -651,21 +668,21 @@ function wire() {
     e.preventDefault();
     $("drop").classList.remove("over");
     const entry = e.dataTransfer?.items[0]?.webkitGetAsEntry?.();
-    if (entry?.isDirectory) void open(folderFromEntry(entry as FileSystemDirectoryEntry));
+    if (entry?.isDirectory) void open(droppedFolder(folderFromEntry(entry as FileSystemDirectoryEntry)));
     else status("Drop the acquisition folder itself, not the files in it.", true);
   });
   $("folder-button").onclick = async () => {
     const picker = (window as any).showDirectoryPicker as ((o?: object) => Promise<FileSystemDirectoryHandle>) | undefined;
     if (!picker) return $("folder-input").click();
     try {
-      void open(folderFromHandle(await picker({ mode: "read" })));
+      void open(droppedFolder(folderFromHandle(await picker({ mode: "read" }))));
     } catch {
       /* cancelled */
     }
   };
   $<HTMLInputElement>("folder-input").onchange = (e) => {
     const files = (e.target as HTMLInputElement).files;
-    if (files?.length) void open(folderFromFileList(files));
+    if (files?.length) void open(droppedFolder(folderFromFileList(files)));
   };
   $("channel").onchange = () => {
     windowSet = null;
@@ -707,6 +724,25 @@ function wire() {
   });
   setupMouse();
   window.addEventListener("resize", () => ds && fitMosaic());
+  wireHelper();
+}
+
+/** With a helper: open an acquisition folder by its path on the helper's computer. */
+function wireHelper() {
+  onHelper((c) => ($("open-path").hidden = !c));
+  $<HTMLFormElement>("open-path").onsubmit = async (e) => {
+    e.preventDefault();
+    const c = (await initHelper())!;
+    const path = $<HTMLInputElement>("open-path-input").value.trim().replace(/^"(.*)"$/, "$1");
+    if (!c || !path) return;
+    status("Listing files…");
+    try {
+      await open(await helperFolder(c.helper, path));
+    } catch (err) {
+      status(`Could not open ${path}: ${err instanceof HelperError ? err.message : (err as Error).message}`, true);
+    }
+  };
+  void initHelper();
 }
 
 wire();

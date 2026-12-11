@@ -7,6 +7,9 @@ an unstitched UltraMicroscope Blaze folder (tile montage at stage positions,
 `measurementInfo.txt`, full-resolution planes and side views) and writes the
 `spimprep run` command; **install spimprep** (`install.html`) gives the install
 and update commands for the visitor's platform and the latest release on PyPI.
+With a local `spimprep serve` running (opened from the link it prints), every page
+shows the helper's status and can open files by their path on that computer
+([guide](docs/stitching.md#with-spimprep-serve-local-helper)).
 
 Browser tool for microscope operators: drop a lightsheet image, check it, set its
 orientation, and save a QC JSON. Files are read locally (h5wasm in a Web Worker,

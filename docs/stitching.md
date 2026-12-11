@@ -54,3 +54,32 @@ folder and 0.3× for an OME-Zarr (0.36× for an Imaris file), measured on one
 whole brain.
 
 Installing and updating spimprep: [install page](https://www.khanlab.ca/mind-spim-qc/install.html).
+
+## With spimprep serve (local helper)
+
+`spimprep serve` (in spimprep releases after 0.1.0) is a small program that runs on the
+computer with the data and lets this site read files there by their path. It
+listens only on that computer (127.0.0.1) and answers only this site, with a
+new key every start. Start it in a terminal:
+
+```
+spimprep serve
+```
+
+It prints a link to this page. Open the link (in Chrome, Edge or Firefox): the
+header then shows **Helper: spimprep … · cores · memory · GPU** on every page of
+this tab, and the start pages get a box to **open a folder or file by its
+path** on that computer:
+
+- raw tiles: an acquisition folder (e.g. `D:\data\brain1`); the command then
+  already has the real path;
+- stitched images: an `.ome.zarr` folder, an `.ozx` or a NIfTI file (Imaris
+  `.ims` files still have to be dropped).
+
+The first time, the browser asks whether the site may reach apps on this
+device ("local network access"): choose **Allow**. If the page says it can't
+reach the helper, either that permission was blocked (the page says where to
+change it) or the helper isn't running any more. When the helper was started
+again, open the new link it printed: the old one stops working. For a helper on
+another computer, run it there and forward its port
+(`ssh -L 8765:127.0.0.1:8765 workstation`).

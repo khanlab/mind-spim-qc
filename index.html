@@ -24,6 +24,10 @@
         <button id="folder-button">Choose OME-Zarr folder</button>
         <input id="folder-input" type="file" webkitdirectory hidden />
       </div>
+      <form id="open-path" class="open-path" hidden>
+        <input id="open-path-input" type="text" spellcheck="false" placeholder="or a path on the helper's computer: .ome.zarr folder, .ozx or .nii" aria-label="Image path" />
+        <button type="submit">Open</button>
+      </form>
       <p id="status" class="status"></p>
     </section>
 
