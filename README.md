@@ -2,6 +2,12 @@
 
 **Use it:** https://www.khanlab.ca/mind-spim-qc/ · [Guide for microscopists](docs/user-guide.md)
 
+Two more pages: **raw tiles** (`stitch.html`, [guide](docs/stitching.md)) checks
+an unstitched UltraMicroscope Blaze folder (tile montage at stage positions,
+`measurementInfo.txt`, full-resolution planes and side views) and writes the
+`spimprep run` command; **install spimprep** (`install.html`) gives the install
+and update commands for the visitor's platform and the latest release on PyPI.
+
 Browser tool for microscope operators: drop a lightsheet image, check it, set its
 orientation, and save a QC JSON. Files are read locally (h5wasm in a Web Worker,
 mounted with WORKERFS, so only the needed chunks are read) and never uploaded.

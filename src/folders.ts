@@ -4,6 +4,8 @@
 export interface Folder {
   name: string;
   read(path: string): Promise<File | null>;
+  /** names of the files directly in the folder */
+  list(): Promise<string[]>;
 }
 
 export function folderFromEntry(dir: FileSystemDirectoryEntry): Folder {
@@ -18,6 +20,16 @@ export function folderFromEntry(dir: FileSystemDirectoryEntry): Folder {
           () => resolve(null),
         ),
       ),
+    async list() {
+      const reader = dir.createReader();
+      const names: string[] = [];
+      // readEntries returns the entries in batches (100 in Chrome) until an empty one
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) return names;
+        for (const e of batch) if (e.isFile) names.push(e.name);
+      }
+    },
   };
 }
 
@@ -34,6 +46,11 @@ export function folderFromHandle(dir: FileSystemDirectoryHandle): Folder {
         return null;
       }
     },
+    async list() {
+      const names: string[] = [];
+      for await (const [name, h] of (dir as any).entries() as AsyncIterable<[string, FileSystemHandle]>) if (h.kind === "file") names.push(name);
+      return names;
+    },
   };
 }
 
@@ -46,6 +63,6 @@ export function folderFromFileList(files: FileList): Folder {
     name = root;
     byPath.set(rest.join("/"), f);
   }
-  return { name, read: async (path) => byPath.get(path) ?? null };
+  return { name, read: async (path) => byPath.get(path) ?? null, list: async () => [...byPath.keys()].filter((p) => !p.includes("/")) };
 }
 

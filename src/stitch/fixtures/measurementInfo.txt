@@ -1,0 +1,102 @@
+Measurement
+	Acquisition Time	15025.60s
+	Title	Document1
+	ImSpector version	Imspector Pro 8.0.4
+	Instrument mode	Ultramicroscope Expert
+	Measurement mode	Multi Color Mosaic Acquisition
+
+Experimenter
+	First name	not specified
+	Last name	not specified
+	Email	not specified
+	Institution	not specified
+	Group	not specified
+
+Objective
+	ID	LVBT 4x
+	NA	0.1
+	Clearing solution	Immersion Oil
+
+Blaze
+	Acquisition Mode	Light Speed Mode + Fast Tiling Scan
+	Wavelength	
+		Excitation	640
+		Emission	680
+		Power	30 
+		Exposure time	10.00 ms
+	Ex: 640 nm  Em: 680 nm	
+		Excitation	640 
+		Emission	680 
+		Power	40 
+	Ex: 561 nm  Em: 620 nm	
+		Excitation	561 
+		Emission	620 
+		Power	40 
+	Ex: 488 nm  Em: 525 nm	
+		Excitation	488 
+		Emission	525 
+		Power	30 
+	Zoom	1.00 x
+	Magnification	4.00 x
+	Light sheet	
+		Sheet	Left & Right
+		NA	0.148 
+		SystemNA	0.10 
+		Width	80.00 %
+		Thickness	4.0 µm
+		Processing	Fixed Blending 
+		Active sheets	All
+	Dynamic focus	
+		Used	No
+		Number steps	12 
+		Processing	Fixed 
+	Light source	Laser combiner 
+
+xyz-Table
+	Z	
+		Start pos	2505.62 µm
+		End pos	-4362.38 µm
+		Number steps	1718 
+		Size	-6868.00 µm
+		Step size	-4 µm 
+	X	
+		Start pos	-17598.91 µm
+		End pos	-6834.91 µm
+		Number steps	47 
+	Y	
+		Start pos	-12335.36 µm
+		End pos	-245.36 µm
+		Number steps	4 
+	Overlap	
+		X	80 px
+		Y	80 px
+	Req. Overlap	
+		X	80 px
+		Y	80 px
+		X	37 %
+		Y	3 %
+	Req. Sample ROI	
+		X	11128.00 µm
+		Y	16250.00 µm
+
+Camera
+	ROI left	0 
+	ROI top	968 
+	ROI right	2560 
+	ROI bottom	1192 
+
+Physical sizes
+	Blaze X	364.00 µm
+	Blaze Y	4160.00 µm
+	xyz-Table Z	-6868.00 µm
+
+Image sizes
+	Blaze X	224 pixel
+	Blaze Y	2560 pixel
+	xyz-Table Z	1718 pixel
+
+Pixel sizes
+	Blaze X	1.62 µm
+	Blaze Y	1.62 µm
+	xyz-Table Z	-4.00 µm
+
