@@ -58,6 +58,8 @@ try {
 
   // 2. folder browser: go to the data folder, the acquisition is marked
   await page.waitForSelector("#fs-browser:not([hidden])", { timeout: 20000 });
+  // the first listing (home, or the last folder)
+  await page.waitForFunction(() => /\d+ folders?,/.test(document.getElementById("fs-info").textContent), null, { timeout: 30000 });
   await page.fill("#fs-path", dataDir);
   await page.click("#fs-form button[type=submit]");
   const entry = page.locator("#fs-list li.blaze", { hasText: blazeName });

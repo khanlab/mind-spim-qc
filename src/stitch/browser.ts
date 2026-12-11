@@ -48,7 +48,8 @@ export function folderBrowser(onOpen: (path: string) => void): Browser {
   }
 
   function render(l: FsListing) {
-    pathInput.value = l.path;
+    // not while the user is typing a path in it
+    if (document.activeElement !== pathInput) pathInput.value = l.path;
     $<HTMLButtonElement>("fs-up").disabled = l.parent === null;
     const dirs = l.entries.filter((e) => e.kind === "dir");
     const nFiles = l.entries.length - dirs.length;
@@ -80,6 +81,7 @@ export function folderBrowser(onOpen: (path: string) => void): Browser {
   $("fs-up").onclick = () => current?.parent && void go(current.parent);
   $<HTMLFormElement>("fs-form").onsubmit = (e) => {
     e.preventDefault();
+    pathInput.blur();
     const p = pathInput.value.trim().replace(/^"(.*)"$/, "$1");
     if (p) void go(p);
   };
