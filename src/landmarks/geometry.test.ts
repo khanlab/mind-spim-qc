@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ImageInfo } from "../readers/types";
 import {
   blurNaN, boxForBounds, chooseBlock, dot, l0ToPhys, levelVoxel, orthoPlane, physToL0, physToLevel, physToPixel,
-  pixelToPhys, planeFrom, sampleBlock, windowOf, type Block, type Sampling, type V3,
+  pixelToPhys, planeFrom, sampleBlock, taps, windowOf, type Block, type Sampling, type V3,
 } from "./geometry";
 
 // like the 4x test file: x, y voxels 1.625 um, z 2.75 um; levels halve every axis
@@ -120,5 +120,66 @@ describe("display", () => {
   });
   it("window from finite values", () => {
     expect(windowOf(new Float32Array([NaN, 0, 1, 2, 3, 4]), 0, 100)).toEqual([0, 4]);
+  });
+});
+
+describe("sinc sampling", () => {
+  it("taps: weights sum to 1, a voxel centre takes that voxel alone", () => {
+    const idx = new Int32Array(6);
+    const w = new Float64Array(6);
+    expect(taps(5, 20, idx, w)).toBe(1);
+    expect(idx[0]).toBe(5);
+    expect(taps(5.3, 20, idx, w)).toBe(6);
+    expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
+    expect([...idx]).toEqual([3, 4, 5, 6, 7, 8]);
+    taps(0.5, 3, idx, w); // clamped at the edges
+    expect([...idx]).toEqual([0, 0, 0, 1, 2, 2]);
+  });
+  it("keeps fine detail that linear blurs when zoomed", () => {
+    // a pattern near the sampling limit (period 2.5 voxels along x) away from the block edges
+    const n = 24;
+    const f = (x: number) => Math.sin((2 * Math.PI * x) / 2.5);
+    const data = new Float32Array(n * n * n);
+    for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) data[(z * n + y) * n + x] = f(x) + 5;
+    const block: Block = { box: { level: 0, start: [0, 0, 0], stop: [n, n, n] }, data };
+    const base = { plane: orthoPlane("RAS", "axial", l0ToPhys(info, [12, 12, 12])), widthUm: 10, px: 40, slabUm: 0 } as Sampling;
+    const lin = sampleBlock(info, block, base);
+    const sinc = sampleBlock(info, block, { ...base, interp: "sinc" });
+    let eLin = 0, eSinc = 0;
+    for (let row = 0; row < 40; row++) for (let col = 0; col < 40; col++) {
+      const truth = f(physToL0(info, pixelToPhys(base, col, row))[0]) + 5;
+      eLin += (lin[row * 40 + col] - truth) ** 2;
+      eSinc += (sinc[row * 40 + col] - truth) ** 2;
+    }
+    expect(eSinc).toBeLessThan(eLin / 3);
+  });
+  it("is linear when the view does not magnify", () => {
+    const n = 24;
+    const data = Float32Array.from({ length: n * n * n }, (_, i) => (i * 7919) % 101);
+    const block: Block = { box: { level: 0, start: [0, 0, 0], stop: [n, n, n] }, data };
+    const base = { plane: orthoPlane("RAS", "axial", l0ToPhys(info, [12, 12, 12])), widthUm: 30, px: 8, slabUm: 0 } as Sampling;
+    expect(sampleBlock(info, block, { ...base, interp: "sinc" })).toEqual(sampleBlock(info, block, base));
+  });
+  it("separable result equals a direct 3D Lanczos sum, slab included", () => {
+    const n = 20;
+    const data = Float32Array.from({ length: n * n * n }, (_, i) => (i * 7919) % 101);
+    const block: Block = { box: { level: 0, start: [0, 0, 0], stop: [n, n, n] }, data };
+    const s = { plane: orthoPlane("RAS", "coronal", l0ToPhys(info, [9.3, 10.4, 8.7])), widthUm: 12, px: 16, slabUm: 6, interp: "sinc" } as Sampling;
+    const got = sampleBlock(info, block, s);
+    const ns = Math.round(6 / 1.625);
+    const [ix, iy, iz] = [0, 1, 2].map(() => new Int32Array(6));
+    const [wx, wy, wz] = [0, 1, 2].map(() => new Float64Array(6));
+    for (const [row, col] of [[0, 0], [7, 3], [15, 15], [8, 11]]) {
+      let acc = 0;
+      for (let i = 0; i < ns; i++) {
+        const d = -3 + (i * 6) / (ns - 1);
+        const p = pixelToPhys(s, col, row);
+        const q = physToL0(info, [p[0] + d * s.plane.n[0], p[1] + d * s.plane.n[1], p[2] + d * s.plane.n[2]]);
+        const kx = taps(q[0], n, ix, wx), ky = taps(q[1], n, iy, wy), kz = taps(q[2], n, iz, wz);
+        for (let c = 0; c < kz; c++) for (let b = 0; b < ky; b++) for (let a = 0; a < kx; a++)
+          acc += data[(iz[c] * n + iy[b]) * n + ix[a]] * wx[a] * wy[b] * wz[c];
+      }
+      expect(got[row * 16 + col]).toBeCloseTo(acc / ns, 3);
+    }
   });
 });

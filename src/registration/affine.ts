@@ -117,7 +117,7 @@ export function sample(g: Grid, x: number, y: number, z: number): number {
 export const voxelMm = (g: Grid): [number, number, number] =>
   [0, 1, 2].map((c) => Math.hypot(g.vox2world[c], g.vox2world[4 + c], g.vox2world[8 + c])) as [number, number, number];
 
-/** Separable Gaussian blur (sigma in mm). */
+/** Separable Gaussian blur (sigma in mm); the kernel is renormalised where it is cut by the edge. */
 export function blur(g: Grid, sigmaMm: number): Grid {
   const vs = voxelMm(g);
   let data = g.data.slice();
@@ -127,25 +127,49 @@ export function blur(g: Grid, sigmaMm: number): Grid {
     const s = sigmaMm / vs[ax];
     if (s < 0.3) continue;
     const r = Math.ceil(3 * s);
-    const k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * s * s)));
+    const k = Float64Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * s * s)));
     const n = g.dims[ax];
     const st = strides[ax];
     const out = new Float32Array(data.length);
-    for (let z = 0; z < nz; z++)
-      for (let y = 0; y < ny; y++)
-        for (let x = 0; x < nx; x++) {
-          const pos = [x, y, z][ax];
-          const base = x + nx * (y + ny * z) - pos * st;
-          let sum = 0;
-          let w = 0;
-          for (let j = -r; j <= r; j++) {
-            const q = pos + j;
-            if (q < 0 || q >= n) continue;
-            sum += k[j + r] * data[base + q * st];
-            w += k[j + r];
+    const wsum = new Float64Array(n); // kernel weight inside the image, per position
+    for (let pos = 0; pos < n; pos++)
+      for (let j = Math.max(-r, -pos); j <= Math.min(r, n - 1 - pos); j++) wsum[pos] += k[j + r];
+    if (ax === 0) {
+      // x: each z slice transposed (y fastest), then whole y columns at a time;
+      // the same sums per voxel as one line at a time, in less time
+      const acc = new Float64Array(ny);
+      const tmp = new Float64Array(nx * ny);
+      for (let z = 0; z < nz; z++) {
+        const base = z * nx * ny;
+        for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) tmp[x * ny + y] = data[base + y * nx + x];
+        for (let pos = 0; pos < n; pos++) {
+          acc.fill(0);
+          for (let j = Math.max(-r, -pos); j <= Math.min(r, n - 1 - pos); j++) {
+            const kk = k[j + r];
+            const o = (pos + j) * ny;
+            for (let y = 0; y < ny; y++) acc[y] += kk * tmp[o + y];
           }
-          out[x + nx * (y + ny * z)] = sum / w;
+          const wp = wsum[pos];
+          for (let y = 0; y < ny; y++) out[base + y * nx + pos] = acc[y] / wp;
         }
+      }
+    } else {
+      // y or z: whole x rows at a time (contiguous), the same sums per voxel
+      const acc = new Float64Array(nx);
+      const [outer, os] = ax === 1 ? [nz, nx * ny] : [ny, nx];
+      for (let b = 0; b < outer; b++)
+        for (let pos = 0; pos < n; pos++) {
+          acc.fill(0);
+          for (let j = Math.max(-r, -pos); j <= Math.min(r, n - 1 - pos); j++) {
+            const kk = k[j + r];
+            const o = b * os + (pos + j) * st;
+            for (let x = 0; x < nx; x++) acc[x] += kk * data[o + x];
+          }
+          const o = b * os + pos * st;
+          const wp = wsum[pos];
+          for (let x = 0; x < nx; x++) out[o + x] = acc[x] / wp;
+        }
+    }
     data = out;
   }
   return { ...g, data };
@@ -192,7 +216,7 @@ export function toResolution(g: Grid, mm: number): Grid {
 
 /** Otsu threshold of the values above the lowest percent (background excluded from the histogram tail). */
 export function otsu(data: Float32Array): number {
-  const v = Array.from(data).filter(Number.isFinite).sort((a, b) => a - b);
+  const v = sortedFinite(data);
   const lo = v[Math.floor(0.005 * (v.length - 1))];
   const hi = v[Math.floor(0.995 * (v.length - 1))];
   const nb = 128;
@@ -383,8 +407,17 @@ function negMI(sub: Grid, w2v: M4, T: M4, s: Samples, subRange: [number, number]
   return -mi;
 }
 
+/** The finite values, sorted (a typed sort: numeric, and far faster than a comparator). */
+function sortedFinite(data: Float32Array): Float32Array {
+  let nf = 0;
+  for (let i = 0; i < data.length; i++) if (Number.isFinite(data[i])) nf++;
+  const v = new Float32Array(nf);
+  for (let i = 0, j = 0; i < data.length; i++) if (Number.isFinite(data[i])) v[j++] = data[i];
+  return v.sort();
+}
+
 function range(data: Float32Array, lo = 0.5, hi = 99.5): [number, number] {
-  const v = Array.from(data).filter(Number.isFinite).sort((a, b) => a - b);
+  const v = sortedFinite(data);
   const q = (p: number) => v[Math.floor((p / 100) * (v.length - 1))];
   const a = q(lo);
   const b = q(hi);
@@ -393,7 +426,10 @@ function range(data: Float32Array, lo = 0.5, hi = 99.5): [number, number] {
 
 // ---- optimiser ------------------------------------------------------------------------
 
-function patternSearch(f: (p: Params) => number, p0: Params, steps: number[], minSteps: number[], active: boolean[], maxEval = 4000): { p: Params; f: number; evals: number } {
+function patternSearch(
+  f: (p: Params) => number, p0: Params, steps: number[], minSteps: number[], active: boolean[],
+  onEval?: (evals: number) => void, maxEval = 4000,
+): { p: Params; f: number; evals: number } {
   let p = p0.slice();
   let fp = f(p);
   let evals = 1;
@@ -407,6 +443,7 @@ function patternSearch(f: (p: Params) => number, p0: Params, steps: number[], mi
         q[i] += dir * st[i];
         const fq = f(q);
         evals++;
+        onEval?.(evals);
         if (fq < fp) {
           p = q;
           fp = fq;
@@ -448,8 +485,48 @@ export interface RegOptions {
   dof?: Dof;
   /** the template image includes the head (not just the brain): match foregrounds */
   head?: boolean;
+  /** progress: fraction done (0-1, estimated from typical stage times) and what runs now */
+  progress?: (fraction: number, step: string) => void;
   /** only these starts (diagnostics) */
   starts?: ("brain" | "head")[];
+}
+
+// typical time of each step, in units of about 0.6 s (a 2.2 M voxel MRI at 100 um:
+// preparing 1.1 + 6.5 s, outline fit 0.5-0.7 s, a search at 200 um 0.5-0.8 s, at 100 um 0.4-0.5 s)
+const W_MASKS = 1, W_MI200 = 1, W_COMPARE = 0.05, W_MI100 = 0.8;
+/** evaluations at which a search counts as half done (they stop at 100-400) */
+const HALF_EVALS = 120;
+
+/**
+ * Progress over planned steps of given weights: `next` starts the next step,
+ * `evals` reports a search's evaluations within it (an estimate that slows as it
+ * goes, as searches stop when they stop improving), `done` ends.
+ */
+function stepper(weights: number[], report?: (fraction: number, step: string) => void) {
+  const total = weights.reduce((a, b) => a + b, 0);
+  let i = -1;
+  let before = 0;
+  let label = "";
+  let last = 0;
+  const send = (f: number) => {
+    const now = performance.now();
+    if (now - last < 100 && f < 1) return; // at most ten a second
+    last = now;
+    report?.(Math.min(1, f), label);
+  };
+  return {
+    next(step: string) {
+      if (i >= 0) before += weights[i] ?? 0;
+      i++;
+      label = step;
+      last = 0;
+      send(before / total);
+    },
+    /** a fraction of the current step */
+    part: (f: number) => send((before + (weights[i] ?? 0) * f) / total),
+    evals: (k: number) => send((before + (weights[i] ?? 0) * (k / (k + HALF_EVALS))) / total),
+    done: () => send(1),
+  };
 }
 
 /**
@@ -460,6 +537,18 @@ export function registerAffine(tpl: Grid, tplMask: Grid, sub: Grid, opt: RegOpti
   const log = opt.log ?? (() => {});
   const stages: RegResult["stages"] = [];
   const t0 = performance.now();
+  // progress: the steps ahead, weighted by their typical share of the time
+  const startNames = (opt.head ? ["brain", "head"] : ["brain"]).filter((n) => !opt.starts || opt.starts.includes(n as "brain" | "head"));
+  const nMi200 = opt.head ? 3 : 1;
+  // preparing scales with the image's voxels at 100 um; a search with the samples (fixed)
+  const mvox = voxelMm(sub).reduce((n, v, a) => n * Math.max(1, Math.floor(sub.dims[a] / Math.max(1, Math.round(0.1 / v)))), 1) / 1e6;
+  const W_PREP200 = 0.3 + 0.4 * mvox, W_PREP100 = 0.3 + 4 * mvox;
+  const plan: number[] = opt.init
+    ? [W_PREP200, W_PREP100, W_MI200, W_MI100]
+    : [W_PREP200, W_PREP100, ...startNames.flatMap(() => [W_MASKS, ...Array(nMi200).fill(W_MI200)]),
+      ...(startNames.length * nMi200 > 1 ? [W_COMPARE] : []), W_MI100];
+  const progress = stepper(plan, opt.progress);
+  progress.next("Preparing the image (200 µm)");
   // subject pyramid
   const sub400 = blur(toResolution(sub, 0.2), 0.2);
   const subMask = maskOf(sub400);
@@ -477,16 +566,20 @@ export function registerAffine(tpl: Grid, tplMask: Grid, sub: Grid, opt: RegOpti
   // (skull, CSF), which is in every in-skull image whatever its field of view.
   const miStage = (res: number, n: number) => {
     const raw = blur(toResolution(sub, res), res);
+    progress.part(0.1);
     const s = flatten(raw, maskOf(raw));
+    progress.part(0.85);
     const tg = res >= 0.2 ? blur(tpl200, 0.1) : tpl;
     const tm = maskOf(res >= 0.2 ? tplMask200 : tplMask, 0.5);
     const smp = samplePoints(tg, opt.head ? maskOf(blur(tm, 0.3), 0.15) : tm, n, 11);
+    progress.part(0.93);
     const sr = range(s.data);
     const tr = range(smp.val);
     const w2v = inv(s.vox2world);
     return (T: M4) => negMI(s, w2v, T, smp, sr, tr);
   };
   const mi200 = miStage(0.2, 15000);
+  progress.next("Preparing the image (100 µm)");
   const mi100 = miStage(0.1, 25000);
 
   // The search is over D(p), composed with a fixed T0: T = D(p) T0. Without an
@@ -499,7 +592,8 @@ export function registerAffine(tpl: Grid, tplMask: Grid, sub: Grid, opt: RegOpti
   let best: Cand;
   if (opt.init) {
     const center = apply(T0, moments(maskOf(tplMask200, 0.5)).c);
-    const r = patternSearch((q) => mi200(fullOf(center)(q)), new Array(12).fill(0), steps.map((v) => v * 0.25), minS, nAct(12));
+    progress.next("Refining at 200 µm");
+    const r = patternSearch((q) => mi200(fullOf(center)(q)), new Array(12).fill(0), steps.map((v) => v * 0.25), minS, nAct(12), progress.evals);
     best = { name: "refine", center, p: r.p, f: r.f };
     stages.push({ name: "MI 200 um", cost: r.f, evals: r.evals, ms: performance.now() - ta });
     log(`MI 200 um: MI ${(-r.f).toFixed(4)} after ${r.evals} evaluations`);
@@ -524,7 +618,8 @@ export function registerAffine(tpl: Grid, tplMask: Grid, sub: Grid, opt: RegOpti
       log(`start ${name} (${dof} dof): translation ${p0.slice(0, 3).map((v) => v.toFixed(2)).join(", ")} mm, scale ${p0.slice(6, 9).map((v) => Math.exp(v).toFixed(2)).join(", ")}`);
       // stage 1: masks
       const sMask = samplePoints(blur(fg, 0.3), null, 12000, 7);
-      const r1 = patternSearch((q) => ssd(subMaskSm, w2v400, full(q), sMask), p0, steps, minS, nAct(opt.head ? 6 : 9));
+      progress.next(`Fitting the outline (${name} start)`);
+      const r1 = patternSearch((q) => ssd(subMaskSm, w2v400, full(q), sMask), p0, steps, minS, nAct(opt.head ? 6 : 9), progress.evals);
       stages.push({ name: `masks (${name})`, cost: r1.f, evals: r1.evals, ms: performance.now() - ta });
       log(`masks (${name}): cost ${r1.f.toFixed(4)} after ${r1.evals} evaluations`);
       // stage 2: mutual information at 200 um. Head templates: also from 1.5 mm
@@ -535,10 +630,11 @@ export function registerAffine(tpl: Grid, tplMask: Grid, sub: Grid, opt: RegOpti
         const p1 = r1.p.slice();
         p1[1] += dy;
         const label = dy ? `${name}, A-P ${dy > 0 ? "+" : ""}${dy} mm` : name;
-        let r2 = patternSearch((q) => mi200(full(q)), p1, steps.map((v) => v * 0.5), minS, nAct(opt.head ? 6 : 12));
+        progress.next(`Matching at 200 µm (${label} start)`);
+        let r2 = patternSearch((q) => mi200(full(q)), p1, steps.map((v) => v * 0.5), minS, nAct(opt.head ? 6 : 12), progress.evals);
         if (opt.head && dof > 6) {
           const e = r2.evals;
-          r2 = patternSearch((q) => mi200(full(q)), r2.p, steps.map((v) => v * 0.25), minS, nAct(12));
+          r2 = patternSearch((q) => mi200(full(q)), r2.p, steps.map((v) => v * 0.25), minS, nAct(12), (k) => progress.evals(e + k));
           r2.evals += e;
         }
         stages.push({ name: `MI 200 um (${label})`, cost: r2.f, evals: r2.evals, ms: performance.now() - ta });
@@ -548,14 +644,18 @@ export function registerAffine(tpl: Grid, tplMask: Grid, sub: Grid, opt: RegOpti
     }
     // the starts are compared at 100 um: the 200 um optima of wrong starts can score
     // about as well there
-    if (cands.length > 1) for (const c of cands) c.f = mi100(fullOf(c.center)(c.p));
+    if (cands.length > 1) {
+      progress.next("Comparing the starts at 100 µm");
+      for (const c of cands) c.f = mi100(fullOf(c.center)(c.p));
+    }
     best = cands.reduce((a, c) => (c.f < a.f ? c : a));
     if (cands.length > 1) log(`kept the ${best.name} start (MI 100 um ${cands.map((c) => (-c.f).toFixed(4)).join(", ")})`);
   }
   // stage 3: mutual information at 100 um
   ta = performance.now();
   const full = fullOf(best.center);
-  const r3 = patternSearch((q) => mi100(full(q)), best.p, steps.map((v) => v * 0.25 * (opt.init ? 0.5 : 1)), minS, nAct(12));
+  progress.next(opt.init ? "Refining at 100 µm" : "Matching at 100 µm");
+  const r3 = patternSearch((q) => mi100(full(q)), best.p, steps.map((v) => v * 0.25 * (opt.init ? 0.5 : 1)), minS, nAct(12), progress.evals);
   const p = r3.p;
   const center = best.center;
   stages.push({ name: "MI 100 um", cost: r3.f, evals: r3.evals, ms: performance.now() - ta });
@@ -571,6 +671,7 @@ export function registerAffine(tpl: Grid, tplMask: Grid, sub: Grid, opt: RegOpti
     if (v > 0.5) inside++;
   }
   const overlap = inside / sm2.val.length;
+  progress.done();
   log(`done in ${((performance.now() - t0) / 1000).toFixed(1)} s; template brain inside subject brain: ${(100 * overlap).toFixed(0)} %`);
   return { T, params: p, center, stages, overlap };
 }

@@ -7,7 +7,7 @@ import type { FetchReply, Notice, Request } from "./worker";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
 let nextId = 0;
-const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; progress?: (f: number) => void }>();
+const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; progress?: (f: number, step?: string) => void }>();
 let folder: Folder | null = null;
 
 /** The OME-Zarr folder whose files the worker asks for (null for single files). */
@@ -17,7 +17,7 @@ export function setFolder(f: Folder | null) {
 
 worker.onmessage = async (e) => {
   const msg = e.data as Notice | { id: number; result?: any; error?: string };
-  if ("type" in msg && msg.type === "progress") return pending.get(msg.id)?.progress?.(msg.fraction);
+  if ("type" in msg && msg.type === "progress") return pending.get(msg.id)?.progress?.(msg.fraction, msg.step);
   if ("type" in msg && msg.type === "fetch") {
     const file = folder ? await folder.read(msg.key) : null;
     const bytes = file ? await file.arrayBuffer() : null;
@@ -34,7 +34,7 @@ worker.onmessage = async (e) => {
 
 export type Body = Request extends infer R ? (R extends any ? Omit<R, "id"> : never) : never;
 
-export function call<T>(body: Body, progress?: (f: number) => void): Promise<T> {
+export function call<T>(body: Body, progress?: (f: number, step?: string) => void): Promise<T> {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, progress });

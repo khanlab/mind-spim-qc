@@ -96,7 +96,11 @@ export interface Sampling {
   widthUm: number;
   px: number;
   slabUm: number;
+  /** "sinc": windowed sinc (Lanczos-3) where the view magnifies the voxels, for planes along the array axes; default trilinear */
+  interp?: Interp;
 }
+
+export type Interp = "linear" | "sinc";
 
 /** A plane from a normal and a hint for screen-right; v = n x u keeps screen-up consistent. */
 export function planeFrom(center: V3, n: V3, uHint: V3): Plane {
@@ -215,8 +219,9 @@ export function sampleBlock(info: ImageInfo, block: Block, s: Sampling): Float32
 }
 
 /**
- * Samples a block on a plane into `out` (px x px): trilinear, averaged over the
- * slab (samples one level voxel apart). Writes only pixels still NaN in `out`
+ * Samples a block on a plane into `out` (px x px): trilinear (or windowed sinc
+ * when `s.interp` is "sinc", the plane lies along the array axes and a display
+ * pixel is finer than the block's coarsest voxel axis), averaged over the slab (samples one level voxel apart). Writes only pixels still NaN in `out`
  * that the block covers, so tiles can be merged; `roi` limits the pixels visited.
  */
 export function sampleInto(info: ImageInfo, block: Block, s: Sampling, out: Float32Array, roi?: Roi) {
@@ -248,6 +253,17 @@ export function sampleInto(info: ImageInfo, block: Block, s: Sampling, out: Floa
   const mx = Math.max(0, nx - 2);
   const my = Math.max(0, ny - 2);
   const mz = Math.max(0, nz - 2);
+  // sinc only where it helps: a display pixel finer than the coarsest voxel axis
+  // (the zooms), as minified views read a level whose voxels are about a pixel.
+  // Planes along the array axes only (separable, fast); oblique planes stay linear.
+  if (s.interp === "sinc" && s.widthUm / s.px < Math.max(...vox) * 0.99) {
+    const ax = [p.u, p.v, p.n].map(axisOf);
+    if (ax.every((a) => a >= 0) && new Set(ax).size === 3) {
+      const q0 = toIdx(origin);
+      const dni: V3 = [p.n[0] * sc[0], p.n[1] * sc[1], p.n[2] * sc[2]];
+      return sampleSeparable(data, [nx, ny, nz], ax as V3, q0, dui, dvi, dni, depths, s.px, out, [c0, r0, c1, r1]);
+    }
+  }
   for (const d of depths) {
     const q0 = toIdx(add(origin, scale(p.n, d)));
     for (let row = r0; row < r1; row++) {
@@ -283,6 +299,137 @@ export function sampleInto(info: ImageInfo, block: Block, s: Sampling, out: Floa
       const k = (row - r0) * w + (col - c0);
       if (cnt[k] === ns) out[row * s.px + col] = sum[k] / ns;
     }
+}
+
+/** The array axis a unit vector lies along, or -1 */
+const axisOf = (v: V3) => v.findIndex((c) => Math.abs(c) > 1 - 1e-9);
+
+/**
+ * Lanczos-3 for a plane along the array axes: separable, so a few taps per pixel
+ * whatever the slab. Along the normal the slab's samples are folded into one set of
+ * weights; then a slice, interpolated along the rows and the columns in turn.
+ */
+function sampleSeparable(
+  data: Voxels | Float32Array, dims: V3, ax: V3, q0: V3, dui: V3, dvi: V3, dni: V3,
+  depths: number[], px: number, out: Float32Array, [c0, r0, c1, r1]: Roi,
+) {
+  const [au, av, an] = ax;
+  const stride: V3 = [1, dims[0], dims[0] * dims[1]];
+  const idx = new Int32Array(2 * LANCZOS_A);
+  const wt = new Float64Array(2 * LANCZOS_A);
+  // normal: every slab sample inside the block, as for linear
+  const nn = dims[an];
+  const wn = new Float64Array(nn);
+  for (const d of depths) {
+    const q = q0[an] + d * dni[an];
+    if (q < 0 || q > nn - 1) return;
+    const k = taps(q, nn, idx, wt);
+    for (let i = 0; i < k; i++) wn[idx[i]] += wt[i] / depths.length;
+  }
+  const ns: number[] = [];
+  for (let i = 0; i < nn; i++) if (wn[i] !== 0) ns.push(i);
+  // per column and row: position along u and v, and its taps
+  const tapsOf = (n: number, from: number, step: number, count: number) => {
+    const pos = new Float64Array(count);
+    const ti = new Int32Array(count * 2 * LANCZOS_A);
+    const tw = new Float64Array(count * 2 * LANCZOS_A);
+    const tn = new Uint8Array(count);
+    let lo = Infinity, hi = -Infinity;
+    for (let j = 0; j < count; j++) {
+      const q = from + j * step;
+      pos[j] = q;
+      if (q < 0 || q > n - 1) continue;
+      tn[j] = taps(q, n, idx, wt);
+      for (let i = 0; i < tn[j]; i++) {
+        ti[j * 2 * LANCZOS_A + i] = idx[i];
+        tw[j * 2 * LANCZOS_A + i] = wt[i];
+        lo = Math.min(lo, idx[i]);
+        hi = Math.max(hi, idx[i]);
+      }
+    }
+    return { tn, ti, tw, lo, hi };
+  };
+  const cols = c1 - c0;
+  const rows = r1 - r0;
+  const U = tapsOf(dims[au], q0[au] + c0 * dui[au], dui[au], cols);
+  const V = tapsOf(dims[av], q0[av] + r0 * dvi[av], dvi[av], rows);
+  if (U.lo > U.hi || V.lo > V.hi) return;
+  // the slice (folded along the normal) over the voxels the taps reach
+  const su = U.hi - U.lo + 1;
+  const sv = V.hi - V.lo + 1;
+  const slice = new Float64Array(su * sv);
+  for (let b = 0; b < sv; b++)
+    for (let a = 0; a < su; a++) {
+      const o = (U.lo + a) * stride[au] + (V.lo + b) * stride[av];
+      let acc = 0;
+      for (const c of ns) acc += data[o + c * stride[an]] * wn[c];
+      slice[b * su + a] = acc;
+    }
+  // along u (each slice row), then along v
+  const T = 2 * LANCZOS_A;
+  const h = new Float64Array(sv * cols);
+  for (let j = 0; j < cols; j++) {
+    const k = U.tn[j];
+    if (!k) continue;
+    for (let b = 0; b < sv; b++) {
+      let acc = 0;
+      for (let i = 0; i < k; i++) acc += slice[b * su + U.ti[j * T + i] - U.lo] * U.tw[j * T + i];
+      h[b * cols + j] = acc;
+    }
+  }
+  for (let r = 0; r < rows; r++) {
+    const k = V.tn[r];
+    if (!k) continue;
+    const orow = (r0 + r) * px + c0;
+    for (let j = 0; j < cols; j++) {
+      if (!U.tn[j] || !Number.isNaN(out[orow + j])) continue;
+      let acc = 0;
+      for (let i = 0; i < k; i++) acc += h[(V.ti[r * T + i] - V.lo) * cols + j] * V.tw[r * T + i];
+      out[orow + j] = acc;
+    }
+  }
+}
+
+const LANCZOS_A = 3;
+const LUT_RES = 1024;
+/** Lanczos-3 kernel sinc(x) sinc(x/3) on [0, 3], tabulated at 1/LUT_RES */
+const LANCZOS_LUT = (() => {
+  const t = new Float64Array(LANCZOS_A * LUT_RES + 2);
+  for (let i = 0; i < t.length; i++) {
+    const x = i / LUT_RES;
+    if (x === 0) t[i] = 1;
+    else if (x >= LANCZOS_A) t[i] = 0;
+    else {
+      const px = Math.PI * x;
+      t[i] = (LANCZOS_A * Math.sin(px) * Math.sin(px / LANCZOS_A)) / (px * px);
+    }
+  }
+  return t;
+})();
+
+/**
+ * Lanczos-3 taps along one axis of length n at continuous index x: writes indices
+ * (clamped to the block) and weights (normalised to sum 1), returns the count.
+ * A position on a voxel centre (or an axis of one voxel) takes that voxel alone.
+ */
+export function taps(x: number, n: number, idx: Int32Array, w: Float64Array): number {
+  const xr = Math.round(x);
+  if (n === 1 || Math.abs(x - xr) < 1e-4) {
+    idx[0] = Math.min(n - 1, Math.max(0, xr));
+    w[0] = 1;
+    return 1;
+  }
+  const x0 = Math.floor(x);
+  let total = 0;
+  for (let i = 0; i < 2 * LANCZOS_A; i++) {
+    const xi = x0 - LANCZOS_A + 1 + i;
+    const v = LANCZOS_LUT[Math.round(Math.abs(x - xi) * LUT_RES)];
+    idx[i] = xi < 0 ? 0 : xi > n - 1 ? n - 1 : xi;
+    w[i] = v;
+    total += v;
+  }
+  for (let i = 0; i < 2 * LANCZOS_A; i++) w[i] /= total;
+  return 2 * LANCZOS_A;
 }
 
 /** Tiles of a sampling: n x n sub-squares, as samplings of their own and the pixels they cover. */
