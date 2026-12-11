@@ -28,6 +28,18 @@
         <button type="submit">Open</button>
       </form>
       <p id="status" class="status"></p>
+      <section id="fs-browser" class="fs-browser" hidden>
+        <h3>Folders on the helper's computer</h3>
+        <form id="fs-form" class="fs-bar">
+          <select id="fs-roots" aria-label="Places"></select>
+          <button type="button" id="fs-up" class="secondary" title="Parent folder">Up</button>
+          <input id="fs-path" type="text" spellcheck="false" aria-label="Folder" />
+          <button type="submit" class="secondary">Go</button>
+        </form>
+        <ul id="fs-list" class="fs-list"></ul>
+        <p id="fs-info" class="hint"></p>
+      </section>
+      <section id="runs" class="runs" hidden></section>
     </section>
 
     <main id="app" class="stitch" hidden>
@@ -63,8 +75,21 @@
             <option value="linux">Linux</option>
           </select>
         </label>
+        <details id="run-advanced" class="run-advanced">
+          <summary>Advanced settings</summary>
+          <label>Config keys, one <code>key=value</code> per line (values as JSON; see <code>spimprep config</code>)
+            <textarea id="run-set" rows="3" spellcheck="false" placeholder="fusion.backend=cupy"></textarea>
+          </label>
+          <p class="hint error" id="run-set-error"></p>
+        </details>
         <div class="command"><code id="run-command"></code><button class="secondary copy" data-copy="run-command">Copy</button></div>
+        <div id="run-helper" class="run-helper" hidden>
+          <button id="run-start">Stitch</button>
+          <span id="run-msg" class="hint"></span>
+          <ul id="run-problems" class="checks"></ul>
+        </div>
         <p class="hint" id="run-disk"></p>
+        <div id="runs-slot"></div>
       </aside>
 
       <section class="mosaic">

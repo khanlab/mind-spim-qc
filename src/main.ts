@@ -606,7 +606,17 @@ $<HTMLFormElement>("open-path").onsubmit = async (e) => {
   setFolder(null);
   open({ kind: "helper", address: c.helper.address, path, name: baseName(path) }, null);
 };
-void initHelper();
+// `#open=PATH` (the raw tiles page's "Open result"): open that path through the helper
+const openParam = new URLSearchParams(location.hash.replace(/^#/, "")).get("open");
+void initHelper().then((c) => {
+  if (!openParam) return;
+  const rest = new URLSearchParams(location.hash.replace(/^#/, ""));
+  rest.delete("open");
+  history.replaceState(history.state, "", location.pathname + location.search + (rest.toString() ? `#${rest}` : ""));
+  if (!c) return;
+  setFolder(null);
+  open({ kind: "helper", address: c.helper.address, path: openParam, name: baseName(openParam) }, null);
+});
 
 /** Keeps the orientation for the landmark page and later sessions (only on the user's changes). */
 function saveOrientation() {

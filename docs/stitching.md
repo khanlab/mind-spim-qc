@@ -58,7 +58,8 @@ Installing and updating spimprep: [install page](https://www.khanlab.ca/mind-spi
 ## With spimprep serve (local helper)
 
 `spimprep serve` (in spimprep releases after 0.1.0) is a small program that runs on the
-computer with the data and lets this site read files there by their path. It
+computer with the data and lets this site read files there by their path, and
+start spimprep runs. It
 listens only on that computer (127.0.0.1) and answers only this site, with a
 new key every start. Start it in a terminal:
 
@@ -75,6 +76,48 @@ path** on that computer:
   already has the real path;
 - stitched images: an `.ome.zarr` folder, an `.ozx` or a NIfTI file (Imaris
   `.ims` files still have to be dropped).
+
+### Stitch from this page
+
+With the helper connected, the raw tiles page can do the whole job:
+
+1. **Find the acquisition** in *Folders on the helper's computer*: pick a
+   drive, your home folder or a recent folder under *Go to…*, or type a path.
+   Acquisition folders are marked **Blaze**; **Open** reads them through the
+   helper (same montage and checks as a dropped folder), and fills in the
+   folder's real path.
+2. **spimprep's own check** is added to the checks: whether spimprep can read
+   the folder (the same reader as `spimprep run`), its tiles, channels and
+   size, and problems such as missing tiles or an existing output. The free
+   space on the helper's computer appears next to the disk estimate.
+3. Choose the output, its format and the stains. *Advanced settings* takes any
+   config key, one `key=value` per line (e.g. `fusion.backend=cupy`; values
+   are read as JSON when they can be, else as text; `spimprep config` lists the
+   keys). They go into the command too.
+4. **Stitch on the helper's computer** queues the run there. If spimprep
+   refuses it (e.g. the output exists), the page says why.
+
+**Runs on the helper** lists the runs, newest first: queued (with the
+position in the queue), running (current step, its progress and a rough
+progress bar for the whole run), done, failed, cancelled or interrupted.
+Runs go on when you close the tab: open the helper's link again to see them.
+For each run:
+
+- **Log**: spimprep's messages; **Cancel** (or **Remove** for a queued run)
+  stops it; its work folder is kept;
+- notes, e.g. "queued again after the helper restarted";
+- **QC**: pass, or the flagged checks; **QC report** shows spimprep's
+  stitching QC report;
+- **Open result**: the OME-Zarr in the stitched images viewer, read through
+  the helper.
+
+### Updating spimprep from the page
+
+When a newer spimprep exists, the header shows **… available** next to the
+helper. Click it to see the command the helper will run, then **Update**
+(not while runs are queued or running). The helper updates spimprep and stops;
+start `spimprep serve` again and open its new link. On Windows the update runs
+in a new window once the helper has stopped.
 
 The first time, the browser asks whether the site may reach apps on this
 device ("local network access"): choose **Allow**. If the page says it can't

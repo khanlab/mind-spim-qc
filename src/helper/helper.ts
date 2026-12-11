@@ -166,6 +166,133 @@ export function baseName(path: string): string {
   return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path;
 }
 
+export interface FsRoots {
+  roots: { path: string; label: string; free_bytes?: number | null }[];
+  recent: string[];
+}
+
+export interface CheckProblem {
+  level: "error" | "warning" | "info";
+  text: string;
+}
+
+export interface CheckResult {
+  ok: boolean;
+  acquisition: {
+    prefix: string;
+    tiles: number[];
+    n_tiles?: number;
+    channels: string[];
+    shape_zyx: number[];
+    spacing_zyx_um: number[];
+    bytes: number;
+  } | null;
+  problems: CheckProblem[];
+  disk?: { work_bytes: number; output_bytes: number; formats: string[]; free_bytes: number | null; work_free_bytes: number | null };
+}
+
+export interface CheckRequest {
+  input: string;
+  output?: string;
+  work?: string;
+  formats?: string[];
+  channels?: string[];
+}
+
+export interface RunRequest {
+  input: string;
+  output: string;
+  formats?: string[] | null;
+  channels?: string[] | null;
+  work?: string | null;
+  clean_work?: boolean;
+  set?: Record<string, unknown>;
+}
+
+export type RunState = "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted";
+
+export interface RunQc {
+  status: "pass" | "flag" | string;
+  n_flags?: number;
+  flags?: string[];
+  report?: string | null;
+}
+
+export interface RunView {
+  id: string;
+  state: RunState;
+  input: string;
+  output: string;
+  outputs: Record<string, string>;
+  formats: string[] | null;
+  channels: string[] | null;
+  work: string;
+  created: string;
+  started: string | null;
+  finished: string | null;
+  step: string | null;
+  fraction: number;
+  step_fraction: number | null;
+  steps: Record<string, { seconds?: number }>;
+  qc: RunQc | null;
+  error: string | null;
+  exit_code: number | null;
+  notes: { t: string; message: string }[];
+  last_seq: number;
+  command: string[];
+  spimprep_version: string;
+  position?: number;
+}
+
+/** One line of GET /api/runs/{id}/events. */
+export interface RunEvent {
+  seq: number;
+  t: string;
+  type: "state" | "step" | "progress" | "log" | "qc" | "note" | string;
+  [k: string]: unknown;
+}
+
+export interface UpdateStatus {
+  installed: string;
+  latest: string | null;
+  update_available: boolean;
+  install: string;
+  pinned: boolean;
+  gpu: boolean;
+  command: string[] | null;
+  command_line: string | null;
+  instructions: string | null;
+  replace_after_exit: boolean;
+  job?: {
+    state: "running" | "done" | "failed" | "handed_off";
+    version: string;
+    command_line: string;
+    exit_code: number | null;
+    error?: string;
+    log: string;
+  };
+}
+
+/**
+ * Splits NDJSON text into complete lines: the parsed objects and the unfinished
+ * rest (to prepend to the next chunk).
+ */
+export function ndjsonLines(buffer: string): { items: unknown[]; rest: string } {
+  const parts = buffer.split("\n");
+  const rest = parts.pop() ?? "";
+  const items: unknown[] = [];
+  for (const line of parts) {
+    const t = line.trim();
+    if (!t) continue;
+    try {
+      items.push(JSON.parse(t));
+    } catch {
+      /* a broken line: skip it */
+    }
+  }
+  return { items, rest };
+}
+
 export class Helper {
   readonly base: string;
   constructor(
@@ -214,8 +341,92 @@ export class Helper {
     return this.json<FsListing>("/api/fs?" + new URLSearchParams({ path }));
   }
 
-  check(body: { input: string; output?: string; formats?: string[]; channels?: string[] }): Promise<any> {
-    return this.json("/api/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  fsRoots(): Promise<FsRoots> {
+    return this.json<FsRoots>("/api/fs/roots");
+  }
+
+  private post<T>(path: string, body: unknown): Promise<T> {
+    return this.json<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  }
+
+  check(body: CheckRequest): Promise<CheckResult> {
+    return this.post<CheckResult>("/api/check", body);
+  }
+
+  async runs(): Promise<RunView[]> {
+    return (await this.json<{ runs: RunView[] }>("/api/runs")).runs;
+  }
+
+  run(id: string): Promise<RunView> {
+    return this.json<RunView>(`/api/runs/${encodeURIComponent(id)}`);
+  }
+
+  /**
+   * POST /api/runs. A refused run throws a HelperError with the code, field and
+   * (for a failed input check) the check's problems.
+   */
+  async submitRun(body: RunRequest): Promise<RunView> {
+    const r = await this.request("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, [404, 409, 422]);
+    const j = await r.json();
+    if (!r.ok) {
+      const err = new HelperError(j.error ?? `helper: HTTP ${r.status}`, "other", r.status, j.code ?? null, j.field ?? null);
+      (err as HelperError & { problems?: CheckProblem[] }).problems = j.problems;
+      throw err;
+    }
+    return j as RunView;
+  }
+
+  cancelRun(id: string): Promise<RunView> {
+    return this.post<RunView>(`/api/runs/${encodeURIComponent(id)}/cancel`, {});
+  }
+
+  runQc(id: string): Promise<any> {
+    return this.json(`/api/runs/${encodeURIComponent(id)}/qc`);
+  }
+
+  /** The run's QC report as a Blob (shown from a blob URL, so no token in a URL). */
+  async runReport(id: string): Promise<Blob> {
+    const r = await this.request(`/api/runs/${encodeURIComponent(id)}/report`);
+    return new Blob([await r.arrayBuffer()], { type: "text/html" });
+  }
+
+  /**
+   * Follows a run's events from after `since` until the stream ends (the run
+   * finished, or the connection dropped: then the caller reconnects with the
+   * last seq it saw). Returns that last seq.
+   */
+  async events(id: string, since: number, onEvent: (e: RunEvent) => void, signal?: AbortSignal): Promise<number> {
+    const r = await this.request(`/api/runs/${encodeURIComponent(id)}/events?since=${since}`, { signal });
+    let last = since;
+    if (!r.body) return last;
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const { items, rest } = ndjsonLines(buf + value);
+        buf = rest;
+        for (const e of items as RunEvent[]) {
+          if (typeof e.seq === "number" && e.seq <= last) continue;
+          if (typeof e.seq === "number") last = e.seq;
+          onEvent(e);
+        }
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") throw new HelperError(`events of ${id}: ${(e as Error).message}`, "unreachable");
+    }
+    return last;
+  }
+
+  /** GET /api/update (contacts PyPI: only on request). */
+  update(): Promise<UpdateStatus> {
+    return this.json<UpdateStatus>("/api/update");
+  }
+
+  /** POST /api/update: 202, or a refusal (HelperError with its code). */
+  startUpdate(): Promise<{ state: string; version: string; message: string }> {
+    return this.post("/api/update", {});
   }
 
   fileUrl(path: string): string {
@@ -296,6 +507,26 @@ export async function helperFolder(helper: Helper, path: string): Promise<Source
     list: async () => [...sizes.keys()],
     source: async (name) => (sizes.has(name) ? helper.source(joinPath(listing.path, name), sizes.get(name)) : null),
   };
+}
+
+/** a > b for release versions like 0.2.0 (pre-releases sort before the release). */
+export function isNewer(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  const key = (v: string) => {
+    const m = /^v?(\d+(?:\.\d+)*)(.*)$/.exec(v.trim());
+    if (!m) return { nums: [0], final: 0 };
+    const nums = m[1].split(".").map(Number);
+    while (nums.length > 1 && nums[nums.length - 1] === 0) nums.pop();
+    const rest = m[2].split("+")[0];
+    return { nums, final: !rest ? 1 : /^\.?post/.test(rest) ? 2 : 0 };
+  };
+  const x = key(a);
+  const y = key(b);
+  for (let i = 0; i < Math.max(x.nums.length, y.nums.length); i++) {
+    const d = (x.nums[i] ?? 0) - (y.nums[i] ?? 0);
+    if (d) return d > 0;
+  }
+  return x.final > y.final;
 }
 
 export function formatGiB(bytes: number | null | undefined): string {

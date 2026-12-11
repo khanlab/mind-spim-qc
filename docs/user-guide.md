@@ -18,6 +18,10 @@ Drag one of these onto the page, or use the buttons:
 - a NIfTI image (`.nii`, `.nii.gz`), e.g. a template or a downsampled image;
   it is read into memory whole, so keep it to a few hundred MB
 
+Not stitched yet? The [raw tiles page](stitching.md) checks the Blaze tiles
+and gives the spimprep command; with `spimprep serve` running on the computer
+with the data, it also stitches from the page and opens the result here.
+
 A progress bar shows while the overview is read (a few seconds to a minute,
 depending on the image and the disk). Large files are fine: only a small part
 of the file is read.

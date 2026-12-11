@@ -212,6 +212,9 @@ async function read(id: number, readPlan: ReadPlan, channel: number): Promise<Re
   );
   const mips = arrayMips(volume);
   const analysis = analyseChannel(volume, readPlan);
+  // a small image is analysed at full size, sharing its data with the result,
+  // whose buffer goes to the page: keep a copy here
+  if (analysis.volume.data === volume.data) analysis.volume = { ...analysis.volume, data: volume.data.slice() };
   analyses[channel] = analysis;
   return {
     volume,

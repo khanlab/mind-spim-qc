@@ -11,3 +11,7 @@ button.link { background: none; color: var(--accent); padding: 0; font-size: 12p
 .helper-problem pre { background: var(--bg, #000); border: 1px solid var(--line); padding: 6px 8px; border-radius: 4px; white-space: pre-wrap; }
 .open-path { margin-top: 14px; display: flex; gap: 6px; justify-content: center; }
 .open-path input { flex: 1; min-width: 0; max-width: 32em; }
+.helper-update { border-color: var(--accent); }
+.helper-update .warn { color: var(--warn); }
+.helper-update .update-log { max-height: 12em; overflow: auto; font-size: 11px; }
+button.link.update-available { font-size: 12px; }

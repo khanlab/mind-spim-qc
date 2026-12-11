@@ -4,7 +4,7 @@
  * what needs a helper (e.g. opening a path).
  */
 import { updateCommand, type Platform } from "../stitch/command";
-import { API_VERSION, apiProblem, describe, forget, Helper, HelperError, takeAddress, type HelperProblem, type HelperVersion } from "./helper";
+import { API_VERSION, apiProblem, describe, forget, Helper, HelperError, isNewer, takeAddress, type HelperProblem, type HelperVersion, type UpdateStatus } from "./helper";
 import "./helper.css";
 
 export interface Connected {
@@ -109,7 +109,7 @@ export function explain(problem: HelperProblem, host: string, version: HelperVer
   }
 }
 
-function render(state: { kind: "connecting" | "ok" | "error"; host: string; version?: HelperVersion; problem?: HelperProblem; message?: string }) {
+function render(state: { kind: "connecting" | "ok" | "error"; host: string; version?: HelperVersion; helper?: Helper; problem?: HelperProblem; message?: string }) {
   const header = document.querySelector("header");
   if (!header) return;
   let badge = document.getElementById("helper-status");
@@ -122,8 +122,12 @@ function render(state: { kind: "connecting" | "ok" | "error"; host: string; vers
   if (state.kind === "connecting") badge.replaceChildren(dot, `Helper: connecting to ${state.host}…`);
   else if (state.kind === "ok") {
     const v = state.version!;
-    const newer = v.latest_version && v.latest_version !== v.spimprep_version ? ` (${v.latest_version} available)` : "";
-    badge.replaceChildren(dot, `Helper: ${describe(v)}${newer}`);
+    badge.replaceChildren(dot, `Helper: ${describe(v)}`);
+    if (isNewer(v.latest_version, v.spimprep_version) && v.features.includes("update") && state.helper) {
+      const up = el("button", { className: "link update-available", textContent: `${v.latest_version} available` });
+      up.onclick = () => void showUpdate(state.helper!);
+      badge.append(" ", up);
+    } else if (isNewer(v.latest_version, v.spimprep_version)) badge.append(` (${v.latest_version} available)`);
     badge.title =
       `spimprep serve at ${state.host} on ${v.platform.os} ${v.platform.release}, Python ${v.platform.python}` +
       `\nfiles: ${v.roots ? "only under " + v.roots.join(", ") : "all the user can read"}` +
@@ -167,7 +171,7 @@ async function connect(): Promise<Connected | null> {
     const problem = apiProblem(version);
     if (problem) throw problem;
     const c = { helper, version };
-    render({ kind: "ok", host: address.host, version });
+    render({ kind: "ok", host: address.host, version, helper });
     set(c);
     return c;
   } catch (e) {
@@ -176,6 +180,99 @@ async function connect(): Promise<Connected | null> {
     render({ kind: "error", host: address.host, version, problem: err.problem, message: err.message });
     set(null);
     return null;
+  }
+}
+
+// ---- updating spimprep through the helper ------------------------------------------
+
+function updatePanel(): HTMLElement {
+  let panel = document.getElementById("helper-update");
+  if (!panel) {
+    panel = el("div", { id: "helper-update", className: "helper-problem helper-update", role: "status" });
+    (document.getElementById("helper-problem") ?? document.querySelector("header"))!.after(panel);
+  }
+  return panel;
+}
+
+/** GET /api/update, then an Update button (POST), then the update's progress. */
+export async function showUpdate(helper: Helper) {
+  const panel = updatePanel();
+  const close = () => el("button", { className: "secondary", textContent: "Close", onclick: () => panel.remove() });
+  panel.replaceChildren(el("p", {}, "Looking up the latest spimprep release…"));
+  let st: UpdateStatus;
+  let active = 0;
+  try {
+    [st, active] = await Promise.all([helper.update(), helper.runs().then((r) => r.filter((x) => x.state === "queued" || x.state === "running").length)]);
+  } catch (e) {
+    panel.replaceChildren(el("p", {}, `Could not ask the helper: ${(e as Error).message}`), close());
+    return;
+  }
+  if (st.latest === null) return void panel.replaceChildren(el("p", {}, "The helper could not reach PyPI to look up the latest release."), close());
+  if (!st.update_available) return void panel.replaceChildren(el("p", {}, `spimprep ${st.installed} is up to date.`), close());
+  const parts: (HTMLElement | string)[] = [el("p", {}, el("b", {}, `spimprep ${st.latest} is available`), ` (the helper has ${st.installed}).`)];
+  if (!st.command) {
+    parts.push(el("p", {}, st.instructions ?? "This installation can't update itself."), close());
+    return void panel.replaceChildren(...parts);
+  }
+  parts.push(el("p", {}, "The helper will run:"), el("pre", {}, st.command_line ?? st.command.join(" ")));
+  parts.push(
+    el(
+      "p",
+      {},
+      st.replace_after_exit
+        ? "It stops, and the update continues in a new window on its computer. When that has finished, start spimprep serve again and open the link it prints."
+        : "When the update has finished the helper stops: start spimprep serve again and open the link it prints.",
+    ),
+  );
+  const go = el("button", { textContent: `Update to ${st.latest}` });
+  if (active) {
+    go.disabled = true;
+    parts.push(el("p", { className: "warn" }, `${active} run${active > 1 ? "s are" : " is"} queued or running: update when ${active > 1 ? "they have" : "it has"} finished.`));
+  }
+  go.onclick = () => void runUpdate(helper, panel);
+  parts.push(el("div", { className: "buttons" }, go, " ", close()));
+  panel.replaceChildren(...parts);
+}
+
+async function runUpdate(helper: Helper, panel: HTMLElement) {
+  panel.replaceChildren(el("p", {}, "Starting the update…"));
+  let started: { state: string; version: string };
+  try {
+    started = await helper.startUpdate();
+  } catch (e) {
+    panel.replaceChildren(el("p", {}, `The helper did not update: ${(e as Error).message}`), el("button", { className: "secondary", textContent: "Close", onclick: () => panel.remove() }));
+    return;
+  }
+  const restart = (what: string) =>
+    panel.replaceChildren(
+      el("p", {}, el("b", {}, what)),
+      el("p", {}, "Start ", el("code", {}, "spimprep serve"), " again on that computer and open the link it prints (the old link stops working)."),
+    );
+  if (started.state === "handed_off") return restart(`The update to ${started.version} continues in a new window on the helper's computer, and the helper has stopped.`);
+  const log = el("pre", { className: "update-log" });
+  panel.replaceChildren(el("p", {}, `Updating spimprep to ${started.version}…`), log);
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1000));
+    let st: UpdateStatus;
+    try {
+      st = await helper.update();
+    } catch {
+      // the helper exits right after a successful update
+      return restart(`spimprep was updated to ${started.version} and the helper has stopped.`);
+    }
+    const job = st.job;
+    if (!job) continue;
+    log.textContent = job.log;
+    log.scrollTop = log.scrollHeight;
+    if (job.state === "done") return restart(`spimprep was updated to ${job.version}; the helper is stopping.`);
+    if (job.state === "failed") {
+      panel.replaceChildren(
+        el("p", {}, el("b", {}, `The update failed: ${job.error ?? ""}`), " The helper is still running with the old version."),
+        log,
+        el("button", { className: "secondary", textContent: "Close", onclick: () => panel.remove() }),
+      );
+      return;
+    }
   }
 }
 

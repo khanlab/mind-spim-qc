@@ -36,15 +36,58 @@ export interface RunOptions {
   format: OutputFormat;
   stains: string[];
   platform: Platform;
+  /** config keys (`--set key=value`), as parseSets gives them */
+  sets?: [string, string][];
 }
 
 export function runCommand(o: RunOptions): string {
   const q = (s: string) => quote(s, o.platform);
   const args = ["spimprep", "run", q(cleanPath(o.input) || "INPUT_FOLDER"), q(cleanPath(o.output) || "OUTPUT")];
   if (o.format === "both") args.push("--format", "ome_zarr", "--format", "imaris");
-  const stains = o.stains.map((s) => s.trim());
-  if (stains.length && stains.every(Boolean)) args.push("--channels", ...stains.map(q));
+  const stains = channelNames(o.stains);
+  if (stains) args.push("--channels", ...stains.map(q));
+  for (const [k, v] of o.sets ?? []) args.push("--set", q(`${k}=${v}`));
   return args.join(" ");
+}
+
+/** The stain names when every channel has one, else null (spimprep then uses C00, C01, …). */
+export function channelNames(stains: string[]): string[] | null {
+  const s = stains.map((x) => x.trim());
+  return s.length && s.every(Boolean) ? s : null;
+}
+
+/** `formats` of a run request for a format choice. */
+export function runFormats(format: OutputFormat): string[] {
+  return format === "both" ? ["ome_zarr", "imaris"] : [format];
+}
+
+/**
+ * "key=value" lines (blank lines and # comments skipped). `pairs` keeps the
+ * text for the command line; `values` parses each value as JSON (else a
+ * string) for a run request, like `--set` parses YAML.
+ */
+export function parseSets(text: string): { pairs: [string, string][]; values: Record<string, unknown>; errors: string[] } {
+  const pairs: [string, string][] = [];
+  const values: Record<string, unknown> = {};
+  const errors: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const i = line.indexOf("=");
+    const key = i > 0 ? line.slice(0, i).trim() : "";
+    if (!/^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(key)) {
+      errors.push(`not key=value: ${line}`);
+      continue;
+    }
+    const v = line.slice(i + 1).trim();
+    pairs.push([key, v]);
+    try {
+      values[key] = JSON.parse(v);
+    } catch {
+      values[key] = v;
+    }
+  }
+  return { pairs, values, errors };
 }
 
 // ---- install and update --------------------------------------------------------------

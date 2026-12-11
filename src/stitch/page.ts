@@ -1,11 +1,13 @@
 /** Raw Blaze tiles: checks, acquisition summary, tile montage, full-resolution views, spimprep command. */
 
 import { folderFromEntry, folderFromFileList, folderFromHandle, type Folder } from "../folders";
-import { helperFolder, HelperError, type SourceFolder } from "../helper/helper";
-import { initHelper, onHelper } from "../helper/status";
+import { helperFolder, HelperError, type CheckProblem, type CheckResult, type Helper, type SourceFolder } from "../helper/helper";
+import { connected, initHelper, onHelper } from "../helper/status";
+import { folderBrowser } from "./browser";
+import { runsPanel, type RunsPanel } from "./runs-panel";
 import { fileKey, parseOme, placeTiles, scanBlazeFolder, type BlazeFiles, type OmeInfo, type TilePlacement } from "./blaze";
 import { checkAcquisition, diskEstimate, formatBytes } from "./checks";
-import { cleanPath, defaultOutput, detectPlatform, runCommand, type OutputFormat, type Platform } from "./command";
+import { channelNames, cleanPath, defaultOutput, detectPlatform, parseSets, runCommand, runFormats, type OutputFormat, type Platform } from "./command";
 import { decodeMeasurementInfo, formatDuration, parseMeasurementInfo, summarize, type Measurement } from "./measurement";
 import { autoWindow, compose, downsample, planeStats, renderMontage, type Montage, type PlaneStats } from "./montage";
 import { fileSource, hasLayout, minimumSize, readHeader, readIfd, readPlane, readRows, stackLayout, type ByteSource, type StackLayout } from "./tiff";
@@ -117,6 +119,7 @@ async function open(folder: SourceFolder) {
     setupRun();
     $("drop").hidden = true;
     $("app").hidden = false;
+    $("runs-slot").append($("runs"));
     status("");
     void readCurrent();
   } catch (e) {
@@ -632,10 +635,107 @@ function setupRun() {
   $<HTMLInputElement>("run-output").dataset.auto = "1";
   // opened through the helper: the real path is known
   if (d.folder.path) $<HTMLInputElement>("run-input").value = d.folder.path;
+  helperDisk = "";
+  checked = "";
   updateCommand();
 }
 
-function updateCommand() {
+/** "Free: …" from the helper's check, shown after the estimate. */
+let helperDisk = "";
+/** the request of the last helper check (not repeated for the same one) */
+let checked = "";
+let checkTimer: ReturnType<typeof setTimeout> | undefined;
+
+function runRequest() {
+  const input = cleanPath($<HTMLInputElement>("run-input").value);
+  const output = cleanPath($<HTMLInputElement>("run-output").value);
+  const format = $<HTMLSelectElement>("run-format").value as OutputFormat;
+  const stains = [...document.querySelectorAll<HTMLInputElement>("#run-stains input")].map((i) => i.value);
+  const sets = parseSets($<HTMLTextAreaElement>("run-set").value);
+  return { input, output, formats: runFormats(format), channels: channelNames(stains), sets };
+}
+
+/** spimprep's own check of the folder (POST /api/check), next to the page's checks. */
+function scheduleHelperCheck() {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(() => void helperCheck(), 600);
+}
+
+async function helperCheck() {
+  const c = connected();
+  const req = runRequest();
+  if (!c || !ds || !req.input) return;
+  const body = { input: req.input, output: req.output || undefined, formats: req.formats, channels: req.channels ?? undefined };
+  const key = JSON.stringify(body);
+  if (key === checked) return;
+  checked = key;
+  let result: CheckResult;
+  try {
+    result = await c.helper.check(body);
+  } catch (e) {
+    checked = "";
+    showHelperChecks([{ level: "error", text: `spimprep check: ${(e as Error).message}` }]);
+    return;
+  }
+  if (key !== checked) return; // a newer check started
+  const items: CheckProblem[] = [];
+  const a = result.acquisition;
+  if (result.ok && a) items.push({ level: "info", text: `spimprep reads ${a.n_tiles ?? a.tiles.reduce((x, y) => x * y, 1)} tiles × ${a.channels.length} channels, ${a.shape_zyx.join(" × ")} voxels per tile` });
+  items.push(...result.problems);
+  showHelperChecks(items, result.ok);
+  const disk = result.disk;
+  const size = (n: number | null) => (n === null ? "?" : formatBytes(n));
+  helperDisk = disk
+    ? ` Free on the helper's computer: ${size(disk.free_bytes)} where the output goes` +
+      (disk.work_free_bytes !== null && disk.work_free_bytes !== disk.free_bytes ? `, ${size(disk.work_free_bytes)} for the work folder` : "") +
+      ` (spimprep estimates ${size(disk.work_bytes)} for the work folder and ${size(disk.output_bytes)} for the output).`
+    : "";
+  updateCommand(false);
+}
+
+function showHelperChecks(items: CheckProblem[], ok = true) {
+  const ul = $("checks");
+  ul.querySelectorAll("li.helper").forEach((li) => li.remove());
+  if (ok && !items.some((p) => p.level === "error")) items.unshift({ level: "ok" as CheckProblem["level"], text: "spimprep accepts this folder" });
+  for (const p of items) {
+    const li = document.createElement("li");
+    li.className = `helper ${p.level === "warning" ? "warn" : p.level}`;
+    li.textContent = p.text;
+    ul.append(li);
+  }
+}
+
+let runs: RunsPanel | null = null;
+
+async function startRun(helper: Helper) {
+  const req = runRequest();
+  const button = $<HTMLButtonElement>("run-start");
+  const msg = $("run-msg");
+  const problems = $("run-problems");
+  problems.replaceChildren();
+  if (req.sets.errors.length) return void (msg.textContent = req.sets.errors[0]);
+  if (!req.input || !req.output) return void (msg.textContent = "Fill in the folder's path and the output path first.");
+  button.disabled = true;
+  msg.textContent = "Starting…";
+  try {
+    const run = await helper.submitRun({ input: req.input, output: req.output, formats: req.formats, channels: req.channels, set: req.sets.values });
+    runs?.add(run);
+    msg.textContent = run.state === "queued" && run.position ? `Queued (${run.position} ahead).` : "Started: see Runs below.";
+    checked = ""; // the output now belongs to a run
+  } catch (e) {
+    msg.textContent = `Not started: ${(e as Error).message}`;
+    for (const p of (e as { problems?: CheckProblem[] }).problems ?? []) {
+      const li = document.createElement("li");
+      li.className = p.level === "warning" ? "warn" : p.level;
+      li.textContent = p.text;
+      problems.append(li);
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function updateCommand(check = true) {
   if (!ds) return;
   const platform = $<HTMLSelectElement>("run-shell").value as Platform;
   const format = $<HTMLSelectElement>("run-format").value as OutputFormat;
@@ -643,7 +743,9 @@ function updateCommand() {
   const out = $<HTMLInputElement>("run-output");
   if (out.dataset.auto) out.value = defaultOutput(cleanPath(input), format);
   const stains = [...document.querySelectorAll<HTMLInputElement>("#run-stains input")].map((i) => i.value);
-  $("run-command").textContent = runCommand({ input, output: out.value, format, stains, platform });
+  const sets = parseSets($<HTMLTextAreaElement>("run-set").value);
+  $("run-set-error").textContent = sets.errors.join("; ");
+  $("run-command").textContent = runCommand({ input, output: out.value, format, stains, platform, sets: sets.pairs });
   $("path-tip").textContent =
     platform === "windows"
       ? "Tip: Shift + right-click the folder in Explorer, then “Copy as path”."
@@ -651,7 +753,8 @@ function updateCommand() {
         ? "Tip: right-click the folder in Finder, hold Option, then “Copy … as Pathname”."
         : "Tip: drag the folder onto a terminal to paste its path.";
   const est = diskEstimate(rawBytes, format);
-  $("run-disk").textContent = `Free space needed: about ${formatBytes(est.work)} for the work folder (next to the output; deletable afterwards) and ${formatBytes(est.output)} for the output, estimated from the raw size (${formatBytes(rawBytes)}). Leave out the stain names to use C00, C01, …`;
+  $("run-disk").textContent = `Free space needed: about ${formatBytes(est.work)} for the work folder (next to the output; deletable afterwards) and ${formatBytes(est.output)} for the output, estimated from the raw size (${formatBytes(rawBytes)}).${helperDisk} Leave out the stain names to use C00, C01, …`;
+  if (check && connected()) scheduleHelperCheck();
 }
 
 // ---- wiring ------------------------------------------------------------------------------
@@ -708,12 +811,13 @@ function wire() {
   };
   $("plane-zoom").onchange = () => drawPlane();
   $("side-read").onclick = () => void readSide();
-  for (const id of ["run-input", "run-format", "run-shell"]) $(id).addEventListener("input", updateCommand);
+  for (const id of ["run-input", "run-format", "run-shell"]) $(id).addEventListener("input", () => updateCommand());
   $("run-output").addEventListener("input", () => {
     delete $<HTMLInputElement>("run-output").dataset.auto;
     updateCommand();
   });
-  $("run-stains").addEventListener("input", updateCommand);
+  $("run-stains").addEventListener("input", () => updateCommand());
+  $("run-set").addEventListener("input", () => updateCommand());
   document.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button.copy");
     if (!b) return;
@@ -727,13 +831,13 @@ function wire() {
   wireHelper();
 }
 
-/** With a helper: open an acquisition folder by its path on the helper's computer. */
+/**
+ * With a helper: browse its folders or open one by path, spimprep's own check,
+ * the Stitch button and the runs panel.
+ */
 function wireHelper() {
-  onHelper((c) => ($("open-path").hidden = !c));
-  $<HTMLFormElement>("open-path").onsubmit = async (e) => {
-    e.preventDefault();
-    const c = (await initHelper())!;
-    const path = $<HTMLInputElement>("open-path-input").value.trim().replace(/^"(.*)"$/, "$1");
+  const openPath = async (path: string) => {
+    const c = connected();
     if (!c || !path) return;
     status("Listing files…");
     try {
@@ -741,6 +845,28 @@ function wireHelper() {
     } catch (err) {
       status(`Could not open ${path}: ${err instanceof HelperError ? err.message : (err as Error).message}`, true);
     }
+  };
+  const browser = folderBrowser((p) => void openPath(p));
+  onHelper((c) => {
+    $("open-path").hidden = !c;
+    $("run-helper").hidden = !c;
+    runs?.stop();
+    runs = null;
+    if (!c) return browser.hide();
+    void browser.show(c.helper);
+    if (c.version.features.includes("runs")) runs = runsPanel($("runs"), c.helper);
+    $("run-start").textContent = "Stitch on the helper's computer";
+    $("run-start").title = `POST /api/runs to spimprep serve at ${c.helper.address.host}`;
+    $("run-start").onclick = () => void startRun(c.helper);
+    if (ds) {
+      checked = "";
+      scheduleHelperCheck();
+    }
+  });
+  $<HTMLFormElement>("open-path").onsubmit = async (e) => {
+    e.preventDefault();
+    await initHelper();
+    await openPath($<HTMLInputElement>("open-path-input").value.trim().replace(/^"(.*)"$/, "$1"));
   };
   void initHelper();
 }
