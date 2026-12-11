@@ -88,6 +88,7 @@ export function folderBrowser(onOpen: (path: string) => void): Browser {
     async show(h: Helper) {
       helper = h;
       box.hidden = false;
+      const asked = seq;
       try {
         const r = await h.fsRoots();
         const opts: (HTMLOptionElement | HTMLOptGroupElement)[] = [new Option("Go to…", "")];
@@ -101,7 +102,8 @@ export function folderBrowser(onOpen: (path: string) => void): Browser {
         }
         roots.replaceChildren(...opts);
         const start = sessionStorage.getItem("spimqc.fs.last") ?? r.recent[0]?.replace(/[\\/][^\\/]+[\\/]?$/, "") ?? r.roots[0]?.path;
-        if (start) await go(start);
+        // unless the user went somewhere while the roots were loading
+        if (start && seq === asked) await go(start);
       } catch (e) {
         info.textContent = e instanceof HelperError ? e.message : String(e);
         info.classList.add("error");
