@@ -262,7 +262,8 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
 
   const runAuto = async (init?: M4) => {
     const what = init ? "Refining from the current alignment" : "Aligning the template automatically";
-    status(`${what}…`);
+    // until the worker starts it (it may still be finishing earlier reads or analyses)
+    status(`${what}: waiting for the image worker to finish earlier work…`);
     const t0 = performance.now();
     const bar = $<HTMLProgressElement>("align-progress");
     bar.value = 0;
