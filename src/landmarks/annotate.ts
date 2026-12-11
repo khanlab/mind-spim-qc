@@ -13,7 +13,7 @@ import { VIEWS, VIEW_LABELS, type ViewName } from "../views";
 import {
   add, blurNaN, boxForBounds, boxVoxels, chooseBlock, samplingBounds, dot, l0ToPhys, levelVoxel, normalize, orthoPlane, physToL0, physToPixel,
   pixelToPhys, rasAxis, sampleInto, scale, sub, tiles, voxel0, windowOf,
-  type Block, type Plane, type Roi, type Sampling, type V3,
+  type Block, type Interp, type Plane, type Roi, type Sampling, type V3,
 } from "./geometry";
 import { apply, inv, type M4 } from "../registration/affine";
 import { gunzip } from "../registration/nifti";
@@ -667,6 +667,13 @@ function recenter() {
 }
 
 for (const id of ["slab", "smooth", "contrast"]) $(id).addEventListener("input", () => void refresh());
+// interpolation is a display preference (not part of the protocol): kept in this browser
+const interpSel = $<HTMLSelectElement>("interp");
+interpSel.value = localStorage.getItem("lm-interp") === "linear" ? "linear" : "sinc";
+interpSel.addEventListener("change", () => {
+  localStorage.setItem("lm-interp", interpSel.value);
+  draw();
+});
 $("fov").addEventListener("change", () => {
   vs!.fov = Number($<HTMLSelectElement>("fov").value);
   void refresh();
@@ -866,7 +873,8 @@ function hookCanvas(spec: ViewSpec) {
 
 function samplings(): Sampling[] {
   const slab = Math.max(0, Number($<HTMLInputElement>("slab").value) || 0);
-  return views.map((v) => ({ plane: v.plane(), widthUm: vs!.fov, px: v.px, slabUm: v.isSection ? 0 : slab }));
+  const interp = interpSel.value as Interp;
+  return views.map((v) => ({ plane: v.plane(), widthUm: vs!.fov, px: v.px, slabUm: v.isSection ? 0 : slab, interp }));
 }
 
 function covers(b: Block | null, want: Box): boolean {

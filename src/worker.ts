@@ -80,7 +80,7 @@ export interface PsfPlan {
 
 /** Messages from the worker, besides replies to requests. */
 export type Notice =
-  | { type: "progress"; id: number; fraction: number }
+  | { type: "progress"; id: number; fraction: number; step?: string }
   | { type: "fetch"; key: string; fetchId: number };
 
 /** Reply of the main thread to a fetch notice. */
@@ -241,10 +241,12 @@ self.onmessage = async (e: MessageEvent<Request | FetchReply>) => {
       const vol = await reader.readBox(msg.box, msg.channel);
       reply(vol, [vol.data.buffer as ArrayBuffer]);
     } else if (msg.type === "register") {
+      const progress = (fraction: number, step: string) => self.postMessage({ type: "progress", id: msg.id, fraction, step } satisfies Notice);
+      progress(0, "Loading the template");
       const tpl = await templateGrid(msg.template.anat);
       const mask = await templateGrid(msg.template.mask);
       const log: string[] = [];
-      const res = registerAffine(tpl, mask, msg.grid, { init: msg.init, dof: msg.dof, head: msg.template.head, log: (m) => log.push(m) });
+      const res = registerAffine(tpl, mask, msg.grid, { init: msg.init, dof: msg.dof, head: msg.template.head, log: (m) => log.push(m), progress });
       reply({ ...res, log });
     } else if (msg.type === "sites") {
       reply(chooseSites(analyses[msg.channel], need(), msg.bright, msg.dim));

@@ -35,7 +35,7 @@ export interface AlignContext {
   orientation: string;
   /** the protocol template (ABAv3): the alignment maps its world to the image */
   template: { name: string };
-  call<T>(body: any): Promise<T>;
+  call<T>(body: any, progress?: (fraction: number, step?: string) => void): Promise<T>;
   saved?: Alignment | null;
 }
 
@@ -261,13 +261,25 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
   ]);
 
   const runAuto = async (init?: M4) => {
-    status(init ? "Refining from the current alignment…" : "Aligning the template automatically…");
+    const what = init ? "Refining from the current alignment" : "Aligning the template automatically";
+    // until the worker starts it (it may still be finishing earlier reads or analyses)
+    status(`${what}: waiting for the image worker to finish earlier work…`);
     const t0 = performance.now();
+    const bar = $<HTMLProgressElement>("align-progress");
+    bar.value = 0;
+    bar.hidden = false;
+    // the buttons that start another alignment wait for this one (the worker runs one at a time)
+    const busy = ["align-auto", "align-refine", "align-channel", "align-via", "align-dof"].map((id) => $<HTMLButtonElement>(id));
+    busy.forEach((b) => (b.disabled = true));
     try {
       const t = TEMPLATES[via];
       const r = await ctx.call<RegResult & { log: string[] }>({
         type: "register", grid, template: { anat: t.anat, mask: t.mask, head: t.head }, dof,
         init: init ? mul(init, inv(A)) : undefined,
+      }, (f, step) => {
+        bar.value = f;
+        const s = (performance.now() - t0) / 1000;
+        status(`${what}: ${step ?? ""} (${Math.round(100 * f)} %, ${s.toFixed(0)} s)…`);
       });
       T = mul(r.T, A); // ABAv3 -> via -> image
       overlap = r.overlap;
@@ -276,6 +288,9 @@ async function start(ctx: AlignContext, done: (a: Alignment) => void) {
       status(`Done in ${((performance.now() - t0) / 1000).toFixed(1)} s${via !== ctx.template.name ? ` (via ${via}, ${dof} dof)` : ` (${dof} dof)`}. Check the outline (magenta: template edges, yellow: template brain) and nudge if needed, then accept.`);
     } catch (e) {
       status(`Automatic alignment failed: ${(e as Error).message}. Nudge the template into place by hand.`);
+    } finally {
+      bar.hidden = true;
+      busy.forEach((b) => (b.disabled = false));
     }
     draw();
   };
