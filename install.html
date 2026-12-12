@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SPIM QC · install spimprep</title>
+    <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/stitch/stitch.css" />
+    <link rel="stylesheet" href="./src/install/install.css" />
+  </head>
+  <body>
+    <header>
+      <h1>SPIM QC</h1>
+      <span class="sub">Install spimprep, which stitches Blaze tiles into an OME-Zarr or Imaris file on your own computer.</span>
+      <a class="help" href="./index.html">Stitched images</a>
+      <a class="help" href="./stitch.html">Raw tiles</a>
+      <a class="help" href="https://github.com/khanlab/SPIMprep/tree/main/spimprep_core#readme" target="_blank" rel="noopener">spimprep docs</a>
+    </header>
+
+    <main class="install">
+      <p id="release" class="hint">Checking the latest release…</p>
+
+      <div class="options">
+        <label>Computer
+          <select id="platform">
+            <option value="windows">Windows</option>
+            <option value="macos">macOS</option>
+            <option value="linux">Linux</option>
+          </select>
+        </label>
+        <label>Versions
+          <select id="mode">
+            <option value="pinned">tested versions of this release (recommended)</option>
+            <option value="latest">newest of everything</option>
+          </select>
+        </label>
+        <label id="gpu-label" class="check"><input id="gpu" type="checkbox" /> NVIDIA GPU (faster fusion)</label>
+      </div>
+
+      <h2>1 · Install uv</h2>
+      <p>uv installs spimprep together with the right Python, without touching other Python installations. Open
+        <span data-os="windows">PowerShell (Start menu → “PowerShell”)</span><span data-os="macos">Terminal (Applications → Utilities)</span><span data-os="linux">a terminal</span>
+        and paste:</p>
+      <div class="command"><code id="cmd-uv"></code><button class="secondary copy" data-copy="cmd-uv">Copy</button></div>
+      <p class="hint">Then close the window and open a new one, so that the <code>uv</code> command is found. Skip this step if <code>uv --version</code> already works.</p>
+
+      <h2>2 · Install spimprep</h2>
+      <div class="command"><code id="cmd-install"></code><button class="secondary copy" data-copy="cmd-install">Copy</button></div>
+      <p class="hint" id="install-note"></p>
+      <p>Check it with:</p>
+      <div class="command"><code id="cmd-check">spimprep --version</code><button class="secondary copy" data-copy="cmd-check">Copy</button></div>
+
+      <h2>3 · Use it</h2>
+      <p>Drop the acquisition folder on the <a href="./stitch.html">raw tiles page</a>: it checks the tiles and writes the command to run, e.g.</p>
+      <div class="command"><code id="cmd-run"></code><button class="secondary copy" data-copy="cmd-run">Copy</button></div>
+
+      <h2>Update</h2>
+      <p id="update-text"></p>
+      <div class="command"><code id="cmd-update"></code><button class="secondary copy" data-copy="cmd-update">Copy</button></div>
+      <p class="hint">The version that made an output is recorded in it (<code>qc/provenance.json</code> in the work folder and the output's metadata).</p>
+
+      <h2>Remove</h2>
+      <div class="command"><code id="cmd-remove">uv tool uninstall spimprep-core</code><button class="secondary copy" data-copy="cmd-remove">Copy</button></div>
+
+      <section id="container" data-os="linux">
+        <h2>Linux servers and clusters: container</h2>
+        <p>The container has the GPU stack pinned for NVIDIA drivers with CUDA 12 and also runs without a GPU.</p>
+        <div class="command"><code id="cmd-apptainer"></code><button class="secondary copy" data-copy="cmd-apptainer">Copy</button></div>
+      </section>
+    </main>
+    <script type="module" src="./src/install/page.ts"></script>
+  </body>
+</html>

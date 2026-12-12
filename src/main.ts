@@ -24,6 +24,8 @@ import { rasAxisMap } from "./orientation";
 import { renderMetrics } from "./panels/metrics";
 import { folderFromEntry, folderFromFileList, folderFromHandle, type Folder } from "./folders";
 import { call, setFolder } from "./client";
+import { baseName } from "./helper/helper";
+import { initHelper, onHelper } from "./helper/status";
 import { app, emit, setStep, type Step } from "./app";
 import { maskOf } from "./registration/affine";
 import "./landmarks/alignment";
@@ -593,6 +595,28 @@ $<HTMLInputElement>("folder-input").onchange = (e) => {
   const files = (e.target as HTMLInputElement).files;
   if (files?.length) openFolder(folderFromFileList(files));
 };
+
+// with a local spimprep helper: open an image by its path on that computer
+onHelper((c) => ($("open-path").hidden = !c));
+$<HTMLFormElement>("open-path").onsubmit = async (e) => {
+  e.preventDefault();
+  const c = await initHelper();
+  const path = $<HTMLInputElement>("open-path-input").value.trim().replace(/^"(.*)"$/, "$1");
+  if (!c || !path) return;
+  setFolder(null);
+  open({ kind: "helper", address: c.helper.address, path, name: baseName(path) }, null);
+};
+// `#open=PATH` (the raw tiles page's "Open result"): open that path through the helper
+const openParam = new URLSearchParams(location.hash.replace(/^#/, "")).get("open");
+void initHelper().then((c) => {
+  if (!openParam) return;
+  const rest = new URLSearchParams(location.hash.replace(/^#/, ""));
+  rest.delete("open");
+  history.replaceState(history.state, "", location.pathname + location.search + (rest.toString() ? `#${rest}` : ""));
+  if (!c) return;
+  setFolder(null);
+  open({ kind: "helper", address: c.helper.address, path: openParam, name: baseName(openParam) }, null);
+});
 
 /** Keeps the orientation for the landmark page and later sessions (only on the user's changes). */
 function saveOrientation() {

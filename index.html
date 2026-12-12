@@ -11,7 +11,8 @@
     <header>
       <h1>SPIM QC</h1>
       <span class="sub">Lightsheet image check and orientation. Files are read on this computer and never uploaded.</span>
-      <a class="help" href="./landmarks.html">Landmarks</a>
+      <a class="help" href="./stitch.html">Raw tiles</a>
+      <a class="help" href="./install.html">Install spimprep</a>
       <a class="help" href="https://github.com/khanlab/mind-spim-qc/blob/main/docs/user-guide.md" target="_blank" rel="noopener">Guide</a>
     </header>
 
@@ -23,6 +24,10 @@
         <button id="folder-button">Choose OME-Zarr folder</button>
         <input id="folder-input" type="file" webkitdirectory hidden />
       </div>
+      <form id="open-path" class="open-path" hidden>
+        <input id="open-path-input" type="text" spellcheck="false" placeholder="or a path on the helper's computer: .ome.zarr folder, .ozx or .nii" aria-label="Image path" />
+        <button type="submit">Open</button>
+      </form>
       <p id="status" class="status"></p>
     </section>
 

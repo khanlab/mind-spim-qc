@@ -1,0 +1,17 @@
+/* helper status in the header, and the explanation when it can't be used */
+.helper-status { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46em; }
+.helper-status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: middle; }
+.helper-status .dot.ok { background: #3fb950; }
+.helper-status .dot.error { background: #ff6b6b; }
+.helper-status .dot.connecting { background: #d29922; }
+button.link { background: none; color: var(--accent); padding: 0; font-size: 12px; text-decoration: underline; }
+.helper-problem { margin: 12px auto; max-width: 760px; padding: 12px 16px; border: 1px solid #ff6b6b; border-radius: 8px; background: var(--panel); font-size: 13px; }
+.helper-problem p { margin: 6px 0; }
+.helper-problem li.this-browser { font-weight: 600; }
+.helper-problem pre { background: var(--bg, #000); border: 1px solid var(--line); padding: 6px 8px; border-radius: 4px; white-space: pre-wrap; }
+.open-path { margin-top: 14px; display: flex; gap: 6px; justify-content: center; }
+.open-path input { flex: 1; min-width: 0; max-width: 32em; }
+.helper-update { border-color: var(--accent); }
+.helper-update .warn { color: var(--warn); }
+.helper-update .update-log { max-height: 12em; overflow: auto; font-size: 11px; }
+button.link.update-available { font-size: 12px; }

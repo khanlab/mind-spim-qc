@@ -5,7 +5,7 @@ export default defineConfig({
   worker: { format: "es" },
   build: {
     target: "es2022",
-    rollupOptions: { input: { main: "index.html", landmarks: "landmarks.html" } },
+    rollupOptions: { input: { main: "index.html", landmarks: "landmarks.html", stitch: "stitch.html", install: "install.html" } },
   },
   optimizeDeps: { exclude: ["h5wasm"] },
 });

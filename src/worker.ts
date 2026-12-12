@@ -12,6 +12,7 @@
 import h5wasm from "h5wasm";
 import ZipFileStore from "@zarrita/storage/zip";
 import type { AsyncReadable } from "@zarrita/storage";
+import { Helper, type HelperAddress } from "./helper/helper";
 import { ImsReader } from "./readers/ims";
 import { OmeZarrReader } from "./readers/omezarr";
 import { NiftiReader } from "./readers/nifti";
@@ -51,7 +52,11 @@ async function templateGrid(url: string): Promise<Grid> {
   return g;
 }
 
-export type Source = { kind: "file"; file: File } | { kind: "folder"; name: string };
+export type Source =
+  | { kind: "file"; file: File }
+  | { kind: "folder"; name: string }
+  /** a path on the computer of a local spimprep helper, read through its /files */
+  | { kind: "helper"; address: HelperAddress; path: string; name: string };
 
 export type Request =
   | { id: number; type: "open"; source: Source }
@@ -161,6 +166,10 @@ async function open(source: Source) {
     reader = await OmeZarrReader.open(folderStore, source.name);
     return reader.info;
   }
+  if (source.kind === "helper") {
+    reader = await openFromHelper(source.address, source.path, source.name);
+    return reader.info;
+  }
   const { file } = source;
   const name = file.name.toLowerCase();
   if (name.endsWith(".ims")) {
@@ -179,6 +188,21 @@ async function open(source: Source) {
   return reader.info;
 }
 
+/** An image on the helper's computer: OME-Zarr folder, .ozx or NIfTI (not .ims: HDF5 needs a File). */
+async function openFromHelper(address: HelperAddress, path: string, name: string): Promise<ImageReader & { close(): void }> {
+  const helper = new Helper(address);
+  const low = path.toLowerCase().replace(/[\\/]+$/, "");
+  if (low.endsWith(".ims")) throw new Error("Imaris files can't be opened through the helper yet: drop the .ims file instead");
+  if (low.endsWith(".ozx") || low.endsWith(".zip"))
+    return OmeZarrReader.open(ZipFileStore.fromUrl(helper.fileUrl(path), { overrides: { headers: helper.headers }, transformEntries: rootEntries }), name);
+  if (low.endsWith(".nii") || low.endsWith(".nii.gz")) {
+    const buf = await helper.whole(path);
+    if (!buf) throw new Error(`no such file: ${path}`);
+    return NiftiReader.fromFile(new File([buf], name));
+  }
+  return OmeZarrReader.open(helper.store(path), name);
+}
+
 async function read(id: number, readPlan: ReadPlan, channel: number): Promise<ReadResult> {
   if (!reader) throw new Error("No image open");
   plan = readPlan;
@@ -188,6 +212,9 @@ async function read(id: number, readPlan: ReadPlan, channel: number): Promise<Re
   );
   const mips = arrayMips(volume);
   const analysis = analyseChannel(volume, readPlan);
+  // a small image is analysed at full size, sharing its data with the result,
+  // whose buffer goes to the page: keep a copy here
+  if (analysis.volume.data === volume.data) analysis.volume = { ...analysis.volume, data: volume.data.slice() };
   analyses[channel] = analysis;
   return {
     volume,
