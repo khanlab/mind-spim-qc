@@ -1,6 +1,6 @@
 /** Install / update instructions for spimprep, for the visitor's platform and the latest release. */
 
-import { detectPlatform, installCommand, latestRelease, runCommand, updateCommand, uvInstallCommand, type InstallOptions, type Platform } from "../stitch/command";
+import { detectPlatform, gpuCheckCommand, installCommand, latestRelease, runCommand, updateCommand, uvInstallCommand, type InstallOptions, type Platform } from "../stitch/command";
 
 import { initHelper } from "../helper/status";
 
@@ -11,13 +11,15 @@ let version: string | null = null;
 function options(): InstallOptions {
   const platform = $<HTMLSelectElement>("platform").value as Platform;
   const mode = $<HTMLSelectElement>("mode").value as InstallOptions["mode"];
-  return { platform, mode: version ? mode : "latest", gpu: platform === "linux" && $<HTMLInputElement>("gpu").checked, version };
+  return { platform, mode: version ? mode : "latest", gpu: platform !== "macos" && $<HTMLInputElement>("gpu").checked, version };
 }
 
 function render() {
   const o = options();
   document.querySelectorAll<HTMLElement>("[data-os]").forEach((el) => (el.hidden = el.dataset.os !== o.platform));
-  $("gpu-label").hidden = o.platform !== "linux";
+  $("gpu-label").hidden = o.platform === "macos";
+  document.querySelectorAll<HTMLElement>("[data-gpu]").forEach((el) => (el.hidden = !o.gpu || (el.dataset.gpu !== "any" && el.dataset.gpu !== o.platform)));
+  $("cmd-gpu-check").textContent = gpuCheckCommand(o.platform);
   $("cmd-uv").textContent = uvInstallCommand(o.platform);
   $("cmd-install").textContent = installCommand(o);
   $("cmd-update").textContent = updateCommand(o);
@@ -32,7 +34,11 @@ function render() {
   if (o.mode === "pinned") notes.push(`Installs spimprep ${o.version} with the dependency versions it was tested with.`);
   else notes.push("Installs the newest spimprep and the newest version of each dependency.");
   if (o.platform === "linux" && !o.gpu) notes.push("Uses the CPU build of PyTorch, which is much smaller than the CUDA one.");
-  if (o.gpu) notes.push("Needs an NVIDIA driver for CUDA 12 (driver 525 or newer). If GPU fusion fails, the container below has everything pinned.");
+  if (o.gpu && o.platform === "linux") notes.push("Needs an NVIDIA driver for CUDA 12 (driver 525 or newer). If GPU fusion fails, the container below has everything pinned.");
+  if (o.gpu && o.platform === "windows") {
+    notes.push("Installs the CUDA 12.4 build of PyTorch (about 2.5 GB) and CuPy; it needs the CUDA Toolkit from the step above.");
+    if (o.mode === "pinned") notes.push("spimprep itself is pinned to this release; there is no lock file of tested dependency versions for Windows GPU yet.");
+  }
   if (o.platform === "macos") notes.push("Apple silicon and Intel Macs run on the CPU.");
   $("install-note").textContent = notes.join(" ");
   $("update-text").textContent =

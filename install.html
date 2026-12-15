@@ -44,11 +44,24 @@
       <div class="command"><code id="cmd-uv"></code><button class="secondary copy" data-copy="cmd-uv">Copy</button></div>
       <p class="hint">Then close the window and open a new one, so that the <code>uv</code> command is found. Skip this step if <code>uv --version</code> already works.</p>
 
+      <section data-gpu="windows" hidden>
+        <h2>1b · Install the CUDA Toolkit</h2>
+        <p>The GPU code (CuPy) needs NVIDIA's CUDA libraries. Install the latest <b>12.8.x</b> release of the
+          <a href="https://developer.nvidia.com/cuda-toolkit-archive" target="_blank" rel="noopener">CUDA Toolkit</a>
+          (not 13: CuPy for CUDA 12 does not use it), with the default options. <code>nvidia-smi</code> shows the driver,
+          which must support CUDA 12.</p>
+      </section>
+
       <h2>2 · Install spimprep</h2>
       <div class="command"><code id="cmd-install"></code><button class="secondary copy" data-copy="cmd-install">Copy</button></div>
       <p class="hint" id="install-note"></p>
       <p>Check it with:</p>
       <div class="command"><code id="cmd-check">spimprep --version</code><button class="secondary copy" data-copy="cmd-check">Copy</button></div>
+      <section data-gpu="any" hidden>
+        <p>and check the GPU with:</p>
+        <div class="command"><code id="cmd-gpu-check"></code><button class="secondary copy" data-copy="cmd-gpu-check">Copy</button></div>
+        <p class="hint">It prints <code>True</code> and <code>45</code>. The second line compiles a small GPU program, so it fails if the CUDA libraries are not found. Add <code>--fusion-backend cupy</code> to a run to make it stop rather than fall back to the CPU.</p>
+      </section>
 
       <h2>3 · Use it</h2>
       <p>Drop the acquisition folder on the <a href="./stitch.html">raw tiles page</a>: it checks the tiles and writes the command to run, e.g.</p>
