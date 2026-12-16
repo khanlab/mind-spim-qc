@@ -245,6 +245,13 @@ describe("commands", () => {
     expect(pinned).toContain("whl/cu124");
     expect(pinned).toContain("spimprep-core-v0.1.0/spimprep_core/deploy/requirements-gpu-linux.txt");
     expect(pinned).toContain("'spimprep-core[gpu]==0.1.0'");
+    const win = installCommand({ platform: "windows", mode: "pinned", gpu: true, version: "0.1.1" });
+    expect(win).toContain("whl/cu124");
+    expect(win).toContain('--with "torch==2.6.0+cu124"');
+    expect(win).toContain('"spimprep-core[gpu]==0.1.1"');
+    expect(win).not.toContain("requirements-gpu-linux.txt");
+    expect(installCommand({ platform: "windows", mode: "latest", gpu: true, version: "0.1.1" })).toMatch(/"spimprep-core\[gpu\]"$/);
+    expect(installCommand({ platform: "macos", mode: "latest", gpu: true, version: null })).toBe("uv tool install --python 3.12 spimprep-core");
   });
 
   it("estimates disk space", () => {

@@ -96,12 +96,15 @@ export const PACKAGE = "spimprep-core";
 const LOCK_URL = (v: string, file: string) =>
   `https://raw.githubusercontent.com/khanlab/SPIMprep/spimprep-core-v${v}/spimprep_core/deploy/${file}`;
 const TORCH_INDEX = (variant: "cpu" | "cu124") => `--index https://download.pytorch.org/whl/${variant} --index-strategy unsafe-best-match`;
+/** Windows GPU: PyPI's Windows torch is CPU-only, so take this CUDA 12.4 build from the PyTorch index.
+ * Pinned exactly: with unsafe-best-match uv would otherwise pick the newer CPU torch from PyPI. */
+export const WINDOWS_GPU_TORCH = "torch==2.6.0+cu124";
 
 export interface InstallOptions {
   platform: Platform;
   /** "pinned": the tested dependency versions of one release; "latest": newest of everything */
   mode: "pinned" | "latest";
-  /** Linux: NVIDIA GPU fusion (cupy) */
+  /** NVIDIA GPU (cupy fusion, CUDA torch): Linux and Windows */
   gpu: boolean;
   version: string | null;
 }
@@ -114,9 +117,14 @@ export function uvInstallCommand(platform: Platform): string {
 
 /** One-line `uv tool install` command for spimprep. */
 export function installCommand(o: InstallOptions): string {
-  const gpu = o.gpu && o.platform === "linux";
+  const gpu = o.gpu && o.platform !== "macos";
   const parts = ["uv tool install --python 3.12"];
-  if (o.mode === "pinned" && o.version) {
+  if (gpu && o.platform === "windows") {
+    // no Windows GPU lock file: the CUDA torch build is pinned, the rest is resolved
+    if (o.mode === "pinned" && o.version) parts.push("--force");
+    parts.push(TORCH_INDEX("cu124"), `--with ${quoteSpec(WINDOWS_GPU_TORCH, o.platform)}`);
+    parts.push(quoteSpec(`${PACKAGE}[gpu]${o.mode === "pinned" && o.version ? `==${o.version}` : ""}`, o.platform));
+  } else if (o.mode === "pinned" && o.version) {
     // the lock files pin torch: CPU builds from the PyTorch index, or the CUDA 12.4 build for GPUs
     parts.push("--force");
     if (gpu) parts.push(TORCH_INDEX("cu124"), `--with-requirements ${LOCK_URL(o.version, "requirements-gpu-linux.txt")}`);
@@ -128,6 +136,14 @@ export function installCommand(o: InstallOptions): string {
     parts.push(gpu ? quoteSpec(`${PACKAGE}[gpu]`, o.platform) : PACKAGE);
   }
   return parts.join(" ");
+}
+
+/** Command that checks that torch and cupy both see the GPU (PowerShell on Windows). */
+export function gpuCheckCommand(platform: Platform): string {
+  const code = "import torch, cupy; print(torch.cuda.is_available()); print(cupy.arange(10).sum())";
+  return platform === "windows"
+    ? `& "$(uv tool dir)\\${PACKAGE}\\Scripts\\python.exe" -c "${code}"`
+    : `"$(uv tool dir)/${PACKAGE}/bin/python" -c '${code}'`;
 }
 
 function quoteSpec(spec: string, platform: Platform): string {
