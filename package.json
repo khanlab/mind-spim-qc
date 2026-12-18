@@ -10,7 +10,8 @@
     "typecheck": "tsc",
     "fixtures": "node scripts/make-fixtures.mjs",
     "smoke": "node scripts/ci-smoke.mjs",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage",
+    "lint": "oxlint --type-aware"
   },
   "keywords": [],
   "author": "",
@@ -24,6 +25,8 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^4.1.12",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "playwright-core": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

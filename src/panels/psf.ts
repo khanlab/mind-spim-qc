@@ -33,7 +33,7 @@ export class PsfPanel {
     const nuclear = names.findIndex((n) => NUCLEAR.test(n));
     this.channel = nuclear >= 0 ? nuclear : names.length - 1;
     this.build();
-    this.updatePlan();
+    void this.updatePlan();
   }
 
   markers(): Marker[] {
@@ -72,7 +72,7 @@ export class PsfPanel {
     sides.onchange = () => {
       this.sides = sides.value ? (Number(sides.value) as 1 | 2) : null;
       this.pointsLabel.textContent = this.sides ? "Points per side " : "Points ";
-      this.updatePlan();
+      void this.updatePlan();
     };
     sides.title = "Measure each half of the tissue separately, split at its midline along the axis the light sheets travel";
     this.pointsLabel = el("span", {}, this.sides ? "Points per side " : "Points ");
@@ -104,7 +104,13 @@ export class PsfPanel {
   private async updatePlan() {
     this.result = null;
     this.out.replaceChildren();
-    this.plan = await this.ctx.call<PsfPlan>({ type: "psf-plan", channel: this.channel, points: this.points, sides: this.sides });
+    try {
+      this.plan = await this.ctx.call<PsfPlan>({ type: "psf-plan", channel: this.channel, points: this.points, sides: this.sides });
+    } catch (e) {
+      this.plan = null;
+      this.controls.textContent = `Could not plan the estimate: ${(e as Error).message}`;
+      return;
+    }
     this.controls.textContent = `reads ${(this.plan.bytes / 1e9).toFixed(2)} GB of full-resolution data`;
     this.ctx.redrawViews();
   }

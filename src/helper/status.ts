@@ -207,12 +207,19 @@ export async function showUpdate(helper: Helper) {
     panel.replaceChildren(el("p", {}, `Could not ask the helper: ${(e as Error).message}`), close());
     return;
   }
-  if (st.latest === null) return void panel.replaceChildren(el("p", {}, "The helper could not reach PyPI to look up the latest release."), close());
-  if (!st.update_available) return void panel.replaceChildren(el("p", {}, `spimprep ${st.installed} is up to date.`), close());
+  if (st.latest === null) {
+    panel.replaceChildren(el("p", {}, "The helper could not reach PyPI to look up the latest release."), close());
+    return;
+  }
+  if (!st.update_available) {
+    panel.replaceChildren(el("p", {}, `spimprep ${st.installed} is up to date.`), close());
+    return;
+  }
   const parts: (HTMLElement | string)[] = [el("p", {}, el("b", {}, `spimprep ${st.latest} is available`), ` (the helper has ${st.installed}).`)];
   if (!st.command) {
     parts.push(el("p", {}, st.instructions ?? "This installation can't update itself."), close());
-    return void panel.replaceChildren(...parts);
+    panel.replaceChildren(...parts);
+    return;
   }
   parts.push(el("p", {}, "The helper will run:"), el("pre", {}, st.command_line ?? st.command.join(" ")));
   parts.push(

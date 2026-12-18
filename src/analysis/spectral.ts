@@ -62,7 +62,7 @@ export function fft(re: Float64Array, im: Float64Array) {
  * frequency. Returns powers at frequencies k = i / (len * spacing), i = 0..len/2.
  */
 export function axisSpectrum(block: ArrayLike<number>, shape: Shape, axis: number, len: number, maxLines = 4000): Float64Array {
-  const [nz, ny, nx] = shape;
+  const [, ny, nx] = shape;
   const strides = [nx * ny, nx, 1];
   const n = shape[axis];
   const win = Float64Array.from({ length: len }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / len));
@@ -90,7 +90,6 @@ export function axisSpectrum(block: ArrayLike<number>, shape: Shape, axis: numbe
     for (let i = 0; i <= len / 2; i++) power[i] += (re[i] * re[i] + im[i] * im[i]) / wss;
     lines++;
   }
-  void nz;
   if (lines) for (let i = 0; i < power.length; i++) power[i] /= lines;
   return power;
 }
@@ -126,7 +125,6 @@ export function zAnisotropy(block: ArrayLike<number>, shape: Shape, voxelSize: S
   const top = pxy.slice(Math.floor(0.8 * pxy.length));
   const noise = top.reduce((a, b) => a + b, 0) / top.length;
   const kz = (i: number) => i / (lenZ * vz);
-  const kxy = (i: number) => i / (lenXY * vxy);
   // x-y signal at z frequencies, by linear interpolation of log power
   const sxyAt = (k: number) => {
     const f = k * lenXY * vxy;
@@ -153,7 +151,6 @@ export function zAnisotropy(block: ArrayLike<number>, shape: Shape, voxelSize: S
     xs.push((2 * Math.PI * k) ** 2);
     ys.push(Math.log(sz / sxy));
   }
-  void kxy;
   const base = { k: ks, z: zs, xy: xys, noise };
   if (xs.length < 3) return { extraZFwhm: null, dSigma2: null, kRange: null, points: xs.length, ...base };
   const mx = xs.reduce((a, b) => a + b, 0) / xs.length;

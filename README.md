@@ -23,6 +23,9 @@ npm run typecheck
 npm run build      # static site in dist/
 ```
 
+`npm run lint` runs [oxlint](https://oxc.rs) with type-aware rules (`.oxlintrc.json`):
+bugs such as async calls whose errors are lost, not style. CI runs it on every PR.
+
 Reads Imaris `.ims` files, OME-Zarr folders (NGFF 0.4/0.5, dropped or chosen)
 `.ozx` (zipped OME-Zarr) and NIfTI `.nii` / `.nii.gz` (read whole into memory,
 with a block-mean pyramid made in the worker). The overview is read from the finest pyramid level

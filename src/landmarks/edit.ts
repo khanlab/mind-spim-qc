@@ -85,7 +85,6 @@ export function finalize(
     return rest as Landmark;
   });
   const { image: _image, ...head } = draft;
-  void _image;
   const protocol: Protocol = {
     ...(head as Protocol),
     protocol: meta.id,

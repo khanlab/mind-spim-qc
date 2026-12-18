@@ -162,7 +162,7 @@ export class DogPanel {
       this.out,
     );
     this.refreshPlaces();
-    this.updateBlocks();
+    void this.updateBlocks();
   }
 
   /** The zooms changed. */
@@ -198,18 +198,24 @@ export class DogPanel {
     this.patch = null;
     this.scales.clear();
     this.out.replaceChildren();
-    this.updateBlocks();
+    void this.updateBlocks();
     this.ctx.redrawViews();
   }
 
   private async updateBlocks() {
-    this.blockCentres = this.kUnits === "brain" ? await this.ctx.call<Shape[]>({ type: "dog-blocks", channel: this.channel, blocks: this.nBlocks }) : [];
+    try {
+      this.blockCentres = this.kUnits === "brain" ? await this.ctx.call<Shape[]>({ type: "dog-blocks", channel: this.channel, blocks: this.nBlocks }) : [];
+    } catch (e) {
+      this.blockCentres = [];
+      this.status.textContent = `Could not place the normalisation blocks: ${(e as Error).message}`;
+    }
     this.ctx.redrawViews();
   }
 
   private cancel() {
     this.runId++;
-    this.ctx.call({ type: "cancel" });
+    // nothing to report if there was nothing left to cancel
+    this.ctx.call({ type: "cancel" }).catch(() => {});
     this.done();
     this.status.textContent = "Cancelled.";
   }

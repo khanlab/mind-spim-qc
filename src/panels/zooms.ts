@@ -113,7 +113,7 @@ export class ZoomPanel {
     this.grid.append(card);
     this.onPlacesChanged();
     this.ctx.redrawViews();
-    this.load(site);
+    void this.load(site);
     this.render(site);
   }
 
@@ -126,7 +126,7 @@ export class ZoomPanel {
   }
 
   private loadAll() {
-    for (const s of this.sites) this.load(s);
+    for (const s of this.sites) void this.load(s);
   }
 
   private async load(site: Site) {
