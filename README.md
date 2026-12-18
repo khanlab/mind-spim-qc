@@ -104,7 +104,9 @@ node scripts/browser-smoke.mjs http://localhost:4173 <image> out.png  # headless
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request (and on `main` after a
-merge): the type check, the unit tests, the production build, and a smoke test
+merge): `npm audit` of the runtime dependencies, the type check, the unit tests
+(with a coverage summary on the run page; `npm run coverage` locally writes
+`coverage/index.html`), the production build, actionlint on the workflows, and a smoke test
 of the built site in headless Chromium. The smoke test opens every page and
 checks for page or console errors, then opens a synthetic Imaris file, a
 synthetic OME-Zarr folder and the bundled ABAv3 NIfTI, and checks that the

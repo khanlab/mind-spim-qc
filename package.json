@@ -9,7 +9,8 @@
     "build": "vite build",
     "typecheck": "tsc",
     "fixtures": "node scripts/make-fixtures.mjs",
-    "smoke": "node scripts/ci-smoke.mjs"
+    "smoke": "node scripts/ci-smoke.mjs",
+    "coverage": "vitest run --coverage"
   },
   "keywords": [],
   "author": "",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^4.1.12",
     "playwright-core": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
