@@ -7,7 +7,9 @@
     "test": "vitest run",
     "dev": "vite",
     "build": "vite build",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "smoke": "node scripts/ci-smoke.mjs"
   },
   "keywords": [],
   "author": "",

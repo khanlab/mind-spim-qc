@@ -18,7 +18,8 @@ mounted with WORKERFS, so only the needed chunks are read) and never uploaded.
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # orientation unit tests
+npm test           # unit tests (vitest)
+npm run typecheck
 npm run build      # static site in dist/
 ```
 
@@ -99,6 +100,24 @@ node scripts/browser-panels.mjs http://localhost:4173 <image> out.png  # headles
 npx tsx scripts/render-views.ts <image.ims|folder.ome.zarr> <RAI|file> out.png [channel]  # the three views as a PNG
 node scripts/browser-smoke.mjs http://localhost:4173 <image> out.png  # headless Chromium, after `npx vite preview`
 ```
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request (and on `main` after a
+merge): the type check, the unit tests, the production build, and a smoke test
+of the built site in headless Chromium. The smoke test opens every page and
+checks for page or console errors, then opens a synthetic Imaris file, a
+synthetic OME-Zarr folder and the bundled ABAv3 NIfTI, and checks that the
+views draw, the orientation is read and turns, and the QC JSON saves. Its
+screenshots are uploaded as the `smoke-screenshots` artifact. To run it locally:
+
+```bash
+npm run build && npx vite preview --port 4173 --strictPort &
+npm run fixtures -- /tmp/fixtures         # synthetic.ims and synthetic.ome.zarr, about 1 MB
+npm run smoke -- http://localhost:4173 /tmp/fixtures /tmp/smoke
+```
+
+It needs Chromium for playwright-core (`npx playwright-core install --only-shell chromium`).
 
 ## Deploying
 
