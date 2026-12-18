@@ -1,0 +1,21 @@
+# Dependency update PRs; the CI on each PR (typecheck, tests, browser smoke test)
+# shows whether an update breaks the site.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # one PR for minor and patch updates; majors (e.g. vite, h5wasm) come one by one
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
