@@ -9,7 +9,15 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
-      # one PR for minor and patch updates; majors (e.g. vite, h5wasm) come one by one
+      # packages that must move together, majors included (a package goes to the
+      # first group it matches): @vitest/coverage-v8 pins vitest to its exact version
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+      oxlint:
+        patterns: ["oxlint", "oxlint-tsgolint"]
+      zarrita:
+        patterns: ["zarrita", "@zarrita/*"]
+      # one PR for other minor and patch updates; other majors (e.g. vite, h5wasm) come one by one
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
