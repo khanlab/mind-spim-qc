@@ -1,4 +1,4 @@
-/** Commands to paste into a terminal: spimprep runs, and installing or updating spimprep. */
+/** spimprep run requests (output, work folder, stains, config keys), the equivalent command line, and commands to install or update spimprep. */
 
 export type Platform = "windows" | "macos" | "linux";
 
@@ -28,6 +28,26 @@ export function defaultOutput(input: string, format: OutputFormat): string {
   const trimmed = cleanPath(input).replace(/[\\/]+$/, "");
   const base = trimmed ? `${trimmed}_stitched` : "sample";
   return base + (format === "ome_zarr" ? ".ome.zarr" : format === "imaris" ? ".ims" : "");
+}
+
+/** The output path without its .ome.zarr / .ims suffix. */
+export function outputStem(output: string): string {
+  return cleanPath(output).replace(/[\\/]+$/, "").replace(/(\.ome\.zarr|\.ims)$/i, "");
+}
+
+/**
+ * A run's work folder, as spimprep serve makes it: `<root>/<output name>_work`,
+ * or next to the output (`<output stem>_work`) without a root.
+ */
+export function workFolder(output: string, root: string): string {
+  const stem = outputStem(output);
+  if (!stem) return "";
+  const r = cleanPath(root).replace(/[\\/]+$/, "");
+  if (!r) return `${stem}_work`;
+  const name = stem.split(/[\\/]/).pop()!;
+  // the root's own separator; a bare drive ("D:") is Windows
+  const sep = r.includes("\\") ? "\\" : r.includes("/") ? "/" : /^[A-Za-z]:$/.test(r) ? "\\" : "/";
+  return `${r}${sep}${name}_work`;
 }
 
 export interface RunOptions {

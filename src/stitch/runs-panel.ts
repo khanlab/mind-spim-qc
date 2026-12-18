@@ -3,8 +3,8 @@
  * stream, resumed with `since` after a dropped connection), log, cancel, QC and
  * its report, and opening the result in the viewer.
  */
-import { HelperError, type Helper, type RunView } from "../helper/helper";
-import { applyEvent, describeQc, describeRun, isActive, mergeView, newModel, type RunModel } from "../helper/runs";
+import { HelperError, type Helper, type QueueState, type RunView } from "../helper/helper";
+import { applyEvent, describeQc, describeQueue, describeRun, isActive, mergeView, newModel, type RunModel } from "../helper/runs";
 
 const POLL_MS = 5000;
 
@@ -20,12 +20,15 @@ function baseName(p: string) {
 
 export interface RunsPanel {
   add(view: RunView): void;
+  /** the helper's queue as last read (null: a helper without a queue) */
+  queue(): QueueState | null;
   stop(): void;
   /** queued or running runs */
   active(): number;
 }
 
-export function runsPanel(box: HTMLElement, helper: Helper): RunsPanel {
+/** `queued`: the helper has a queue that starts paused (feature "queue"). */
+export function runsPanel(box: HTMLElement, helper: Helper, queued = false): RunsPanel {
   const models = new Map<string, RunModel>();
   const rows = new Map<string, HTMLElement>();
   const following = new Set<string>();
@@ -34,9 +37,38 @@ export function runsPanel(box: HTMLElement, helper: Helper): RunsPanel {
   const abort = new AbortController();
   const list = el("div", { className: "run-list" });
   const head = el("h3", {}, "Runs on the helper");
-  const empty = el("p", { className: "hint" }, "No runs yet. Open an acquisition and press Stitch.");
-  box.replaceChildren(head, empty, list);
+  const empty = el("p", { className: "hint" }, queued ? "No runs yet. Open an acquisition and add it to the queue." : "No runs yet. Open an acquisition and press Stitch.");
+  const queueText = el("span", { className: "queue-text" });
+  const queueButton = el("button", { className: "queue-button" });
+  const queueBar = el("div", { className: "queue-bar" }, queueText, queueButton);
+  queueBar.hidden = true;
+  box.replaceChildren(head, queueBar, empty, list);
   box.hidden = false;
+  let queueState: QueueState | null = null;
+
+  function showQueue(q: QueueState | null) {
+    queueState = q;
+    queueBar.hidden = !q;
+    if (!q) return;
+    const d = describeQueue(q);
+    queueText.textContent = d.text;
+    queueBar.dataset.state = !q.queued && !q.running ? "empty" : q.paused ? "paused" : "running";
+    queueButton.hidden = !d.action;
+    queueButton.textContent = d.action === "start" ? `Start queue (${q.queued})` : "Pause queue";
+    queueButton.className = d.action === "pause" ? "secondary queue-button" : "queue-button";
+    queueButton.title = d.action === "pause" ? "The running run finishes; no new run starts until you start the queue again." : "Runs the queued runs one after another.";
+    queueButton.disabled = false;
+    queueButton.onclick = async () => {
+      queueButton.disabled = true;
+      try {
+        showQueue(await helper.setQueue(d.action === "pause"));
+        await refresh();
+      } catch (e) {
+        alert(`Could not ${d.action} the queue: ${(e as Error).message}`);
+        queueButton.disabled = false;
+      }
+    };
+  }
 
   /** Follows a run's events until it ends; reconnects with the last seq. */
   async function follow(id: string) {
@@ -187,12 +219,17 @@ export function runsPanel(box: HTMLElement, helper: Helper): RunsPanel {
     }
   }
 
+  async function refresh() {
+    const { runs, queue } = await helper.runsAndQueue();
+    // oldest first, so the newest ends up on top
+    for (const v of runs.slice().reverse()) upsert(v);
+    showQueue(queue);
+  }
+
   async function poll() {
     while (!stopped) {
       try {
-        const runs = await helper.runs();
-        // oldest first, so the newest ends up on top
-        for (const v of runs.slice().reverse()) upsert(v);
+        await refresh();
       } catch (e) {
         if (!(e instanceof HelperError) || e.problem !== "unreachable") console.warn("runs:", e);
       }
@@ -202,7 +239,11 @@ export function runsPanel(box: HTMLElement, helper: Helper): RunsPanel {
   void poll();
 
   return {
-    add: (v) => upsert(v),
+    add: (v) => {
+      upsert(v);
+      void refresh().catch(() => undefined);
+    },
+    queue: () => queueState,
     stop() {
       stopped = true;
       abort.abort();

@@ -17,16 +17,23 @@
     </header>
 
     <section id="drop" class="drop">
-      <p>Drop a Blaze acquisition folder here: the folder with the <code>…_Blaze[00 x 00]_C00.ome.tif</code> tiles and <code>measurementInfo.txt</code></p>
-      <p class="hint">Only a few planes of each tile are read, so large folders are fine. Network drives are much slower than a local disk.</p>
-      <div class="choose">
-        <button id="folder-button">Choose folder</button>
-        <input id="folder-input" type="file" webkitdirectory hidden />
-      </div>
-      <form id="open-path" class="open-path" hidden>
-        <input id="open-path-input" type="text" spellcheck="false" placeholder="or a folder on the helper's computer, e.g. D:\data\brain1" aria-label="Acquisition folder path" />
-        <button type="submit">Open</button>
-      </form>
+      <section id="start-nohelper" class="start-box">
+        <h2>Stitch with spimprep</h2>
+        <p>Stitching runs on the computer with the data, through <code>spimprep serve</code>: a small program that lets this page find the acquisition there and queue spimprep runs.</p>
+        <ol>
+          <li><a href="./install.html">Install spimprep</a> (once).</li>
+          <li>Start it in a terminal: <code>spimprep serve</code></li>
+          <li>Open the link it prints. This page then lists the folders on that computer.</li>
+        </ol>
+      </section>
+      <section id="start-helper" class="start-box" hidden>
+        <h2>Stitch an acquisition</h2>
+        <p class="hint">Open a Blaze acquisition folder (marked <b>Blaze</b>) to check it, then add it to the queue. Add as many as you like, then start the queue.</p>
+        <form id="open-path" class="open-path">
+          <input id="open-path-input" type="text" spellcheck="false" placeholder="a folder on the helper's computer, e.g. D:\data\brain1" aria-label="Acquisition folder path" />
+          <button type="submit">Open</button>
+        </form>
+      </section>
       <p id="status" class="status"></p>
       <section id="fs-browser" class="fs-browser" hidden>
         <h3>Folders on the helper's computer</h3>
@@ -40,10 +47,19 @@
         <p id="fs-info" class="hint"></p>
       </section>
       <section id="runs" class="runs" hidden></section>
+      <div class="view-only">
+        <p>Only looking? Drop a Blaze acquisition folder here (the folder with the <code>…_Blaze[00 x 00]_C00.ome.tif</code> tiles and <code>measurementInfo.txt</code>) to see its tiles and metadata. Dropped folders can't be stitched from this page.</p>
+        <p class="hint">Only a few planes of each tile are read, so large folders are fine. Network drives are much slower than a local disk.</p>
+        <div class="choose">
+          <button id="folder-button" class="secondary">Choose folder</button>
+          <input id="folder-input" type="file" webkitdirectory hidden />
+        </div>
+      </div>
     </section>
 
     <main id="app" class="stitch" hidden>
       <aside>
+        <button id="another" class="secondary another">← Open another acquisition</button>
         <h2 id="ds-name"></h2>
         <dl id="ds-info"></dl>
 
@@ -54,27 +70,22 @@
         <dl id="acq"></dl>
 
         <h3>Stitch with spimprep</h3>
-        <p class="hint">Not installed yet? See <a href="./install.html">Install spimprep</a>.</p>
-        <label>This folder's path on the computer that will run spimprep
-          <input id="run-input" type="text" spellcheck="false" placeholder="e.g. D:\data\a_ctrlF1 or /data/a_ctrlF1" />
-        </label>
-        <p class="hint" id="path-tip"></p>
+        <div id="stitch-off" class="stitch-off" hidden></div>
+        <div id="stitch-form">
+        <dl><dt>Input</dt><dd><code id="run-input"></code></dd></dl>
         <label>Output
           <select id="run-format">
-            <option value="ome_zarr">OME-Zarr (.ome.zarr)</option>
             <option value="imaris">Imaris (.ims)</option>
+            <option value="ome_zarr">OME-Zarr (.ome.zarr)</option>
             <option value="both">Both</option>
           </select>
         </label>
         <label>Output path <input id="run-output" type="text" spellcheck="false" /></label>
+        <label>Work folders in <input id="run-work-root" type="text" spellcheck="false" placeholder="next to the output" /></label>
+        <p class="hint" id="run-work"></p>
+        <label class="check"><input id="run-clean" type="checkbox" checked /> delete the intermediate files at the end (the QC report stays)</label>
+        <label class="check" id="run-stage-label"><input id="run-stage" type="checkbox" checked /> write the .ims in the work folder first, then copy it to the output (faster when the output is on a network drive)</label>
         <div id="run-stains"></div>
-        <label>Shell
-          <select id="run-shell">
-            <option value="windows">Windows (PowerShell, cmd)</option>
-            <option value="macos">macOS</option>
-            <option value="linux">Linux</option>
-          </select>
-        </label>
         <details id="run-advanced" class="run-advanced">
           <summary>Advanced settings</summary>
           <label>Config keys, one <code>key=value</code> per line (values as JSON; see <code>spimprep config</code>)
@@ -82,13 +93,14 @@
           </label>
           <p class="hint error" id="run-set-error"></p>
         </details>
-        <div class="command"><code id="run-command"></code><button class="secondary copy" data-copy="run-command">Copy</button></div>
-        <div id="run-helper" class="run-helper" hidden>
-          <button id="run-start">Stitch</button>
+        <div id="run-helper" class="run-helper">
+          <button id="run-start">Add to queue</button>
           <span id="run-msg" class="hint"></span>
+          <button id="run-another" class="secondary" hidden>Open another acquisition</button>
           <ul id="run-problems" class="checks"></ul>
         </div>
         <p class="hint" id="run-disk"></p>
+        </div>
         <div id="runs-slot"></div>
       </aside>
 

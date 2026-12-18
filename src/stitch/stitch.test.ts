@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseOme, placeTiles, scanBlazeFolder } from "./blaze";
 import { checkAcquisition, diskEstimate } from "./checks";
-import { cleanPath, defaultOutput, installCommand, quote, runCommand } from "./command";
+import { cleanPath, defaultOutput, installCommand, outputStem, quote, runCommand, workFolder } from "./command";
 import { decodeMeasurementInfo, parseMeasurementInfo, summarize } from "./measurement";
 import { compose, downsample, planeStats } from "./montage";
 import { bufferSource, hasLayout, minimumSize, readPlane, readRows, stackLayout } from "./tiff";
@@ -229,6 +229,16 @@ describe("commands", () => {
     expect(quote("/data/it's", "macos")).toBe(`'/data/it'\\''s'`);
     expect(cleanPath('"D:\\data\\x"')).toBe("D:\\data\\x");
     expect(defaultOutput("D:\\data\\x\\", "imaris")).toBe("D:\\data\\x_stitched.ims");
+  });
+
+  it("puts the work folder under the work root", () => {
+    expect(outputStem("D:\\data\\b1_stitched.ims")).toBe("D:\\data\\b1_stitched");
+    expect(outputStem("/n/b1.ome.zarr/")).toBe("/n/b1");
+    expect(workFolder("/nfs/out/b1.ims", "")).toBe("/nfs/out/b1_work");
+    expect(workFolder("/nfs/out/b1.ims", "/scratch/work/")).toBe("/scratch/work/b1_work");
+    expect(workFolder("\\\\server\\share\\b1.ome.zarr", "D:\\work")).toBe("D:\\work\\b1_work");
+    expect(workFolder("Z:\\out\\b1", "C:/work")).toBe("C:/work/b1_work");
+    expect(workFolder("", "/w")).toBe("");
   });
 
   it("builds the run command", () => {

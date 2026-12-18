@@ -33,6 +33,19 @@ export interface HelperVersion {
   gpus: { name: string; memory_bytes: number | null }[];
   roots: string[] | null;
   max_runs: number;
+  /** spimprep serve's default for runs' work folders (null: next to the output); newer helpers */
+  work_root?: string | null;
+  /** spimprep serve's default for deleting the intermediate zarrs; newer helpers */
+  clean_work?: boolean;
+  queue?: QueueState;
+}
+
+/** The helper's queue (feature "queue"): manual mode starts paused. */
+export interface QueueState {
+  mode: "manual" | "auto";
+  paused: boolean;
+  queued: number;
+  running: number;
 }
 
 export interface FsEntry {
@@ -354,7 +367,18 @@ export class Helper {
   }
 
   async runs(): Promise<RunView[]> {
-    return (await this.json<{ runs: RunView[] }>("/api/runs")).runs;
+    return (await this.runsAndQueue()).runs;
+  }
+
+  /** GET /api/runs; `queue` is null for helpers without the "queue" feature. */
+  async runsAndQueue(): Promise<{ runs: RunView[]; queue: QueueState | null }> {
+    const j = await this.json<{ runs: RunView[]; queue?: QueueState }>("/api/runs");
+    return { runs: j.runs, queue: j.queue ?? null };
+  }
+
+  /** POST /api/queue: start (paused = false) or pause the queue. */
+  setQueue(paused: boolean): Promise<QueueState> {
+    return this.post<QueueState>("/api/queue", { paused });
   }
 
   run(id: string): Promise<RunView> {
