@@ -88,6 +88,16 @@ function status(text: string, error = false) {
   $("annotate-status").classList.toggle("error", error);
 }
 
+/** An async event handler whose errors show in the status line instead of being lost. */
+function guarded<E>(what: string, fn: (e: E) => Promise<unknown>): (e: E) => void {
+  return (e) => {
+    fn(e).catch((err: unknown) => {
+      console.error(what, err);
+      status(`${what} failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    });
+  };
+}
+
 // ---- protocol and start panel ---------------------------------------------------------
 
 $("protocol-input").addEventListener("change", (e) => {
@@ -358,7 +368,7 @@ $("export-json").addEventListener("click", () => {
   const out = { ...session, protocol_image: proto.image, voxel_size0_um_xyz: voxel0(info), saved: new Date().toISOString() };
   download(`${prefix()}_session.json`, JSON.stringify(out, null, 1), "application/json");
 });
-$("import-json").addEventListener("change", async (e) => {
+$("import-json").addEventListener("change", guarded("Importing the session", async (e: Event) => {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (!f || !session) return;
   const s = JSON.parse(await f.text()) as Session;
@@ -367,7 +377,7 @@ $("import-json").addEventListener("change", async (e) => {
   session.placements = s.placements;
   save();
   openLandmark(current);
-});
+}));
 
 // ---- list ---------------------------------------------------------------------------
 
@@ -890,7 +900,6 @@ interface Tile {
   roi?: Roi;
 }
 let tilesRead: Tile[] = [];
-void tilesRead;
 
 /** What to read: boxes with a margin (so small moves need no new read), and the tight boxes the views need now. */
 interface PlanItem {
@@ -1076,7 +1085,6 @@ function overlay(ctx: CanvasRenderingContext2D, v: ViewSpec, s: Sampling) {
   ctx.stroke();
   if (v.isSection) {
     // current depth and slab of the flat view
-    const def = l.view;
     const { n } = axes();
     const c0 = projectOnPlane(vs!.center, l0ToPhys(info!, l.position0), n);
     const y = physToPixel(s, add(c0, scale(n, vs!.depth))).row + 0.5;
@@ -1284,7 +1292,7 @@ const moveInList = (d: number) => {
 };
 $("ed-up").addEventListener("click", () => moveInList(-1));
 $("ed-down").addEventListener("click", () => moveInList(1));
-$("ed-add").addEventListener("click", async () => {
+$("ed-add").addEventListener("click", guarded("Adding the landmark", async () => {
   if (!draft || !vs) return;
   let n = draft.landmarks.length + 1;
   while (draft.landmarks.some((l) => l.id === `L${n}`)) n++;
@@ -1299,7 +1307,7 @@ $("ed-add").addEventListener("click", async () => {
   edited(true);
   await redrawThumb(current);
   $<HTMLInputElement>("ed-lm-id").select();
-});
+}));
 
 /** Display window of the whole template (1-99.5 % of the voxels inside), as the Python thumbnails. */
 async function templateWindow(): Promise<[number, number]> {
@@ -1382,16 +1390,16 @@ async function redrawThumb(i: number) {
   }
 }
 $("ed-thumb").addEventListener("click", () => void redrawThumb(current));
-$("ed-thumbs").addEventListener("click", async () => {
+$("ed-thumbs").addEventListener("click", guarded("Drawing the thumbnails", async () => {
   if (!draft) return;
   for (let i = 0; i < draft.landmarks.length; i++) {
     $("lm-status").textContent = `Drawing thumbnails: ${i + 1} of ${draft.landmarks.length}…`;
     await redrawThumb(i);
   }
   $("lm-status").textContent = `Drew ${draft.landmarks.length} thumbnails from ${sourceName}.`;
-});
+}));
 
-$("ed-save").addEventListener("click", async () => {
+$("ed-save").addEventListener("click", guarded("Saving the protocol", async () => {
   if (!draft || !loaded || !session) return;
   const id = $<HTMLInputElement>("ed-id").value.trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(id)) return alert("The protocol id is letters, digits, '_', '-' or '.'.");
@@ -1426,11 +1434,11 @@ $("ed-save").addEventListener("click", async () => {
   save();
   openLandmark(Math.min(current, proto!.landmarks.length - 1));
   $("lm-status").textContent = `Saved ${name}, revision ${protocol.revision} (${edits.length} change${edits.length === 1 ? "" : "s"}), with .mrk.json and .fcsv of the template points.`;
-});
+}));
 
 // ---- placements from 3D Slicer -----------------------------------------------------------
 
-$("import-slicer").addEventListener("change", async (e) => {
+$("import-slicer").addEventListener("change", guarded("Importing the placements", async (e: Event) => {
   const input = e.target as HTMLInputElement;
   const fs = [...(input.files ?? [])];
   input.value = "";
@@ -1471,6 +1479,6 @@ $("import-slicer").addEventListener("change", async (e) => {
   } catch (err) {
     alert(`Import failed: ${(err as Error).message}`);
   }
-});
+}));
 
 window.addEventListener("beforeunload", () => save());

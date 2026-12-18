@@ -335,7 +335,7 @@ interface Samples {
 }
 
 function samplePoints(tpl: Grid, mask: Grid | null, n: number, seed = 1): Samples {
-  const [nx, ny, nz] = tpl.dims;
+  const [nx, ny] = tpl.dims;
   const idx: number[] = [];
   for (let i = 0; i < tpl.data.length; i++) if (!mask || mask.data[i] > 0.5) idx.push(i);
   let s = seed;
@@ -356,7 +356,6 @@ function samplePoints(tpl: Grid, mask: Grid | null, n: number, seed = 1): Sample
     pts.set(w, 3 * k);
     val[k] = tpl.data[i];
   }
-  void nz;
   return { pts, val };
 }
 

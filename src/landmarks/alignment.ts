@@ -17,11 +17,11 @@ import { call } from "../client";
 import { getRecord, updateRecord } from "../imagestore";
 import { isValid } from "../orientation";
 import type { Box, ImageInfo, Volume } from "../readers/types";
-import { apply, applyVec, inv, mul, sample, type Dof, type Grid, type M4, type RegResult } from "../registration/affine";
+import { apply, inv, mul, sample, type Dof, type Grid, type M4, type RegResult } from "../registration/affine";
 import { loadNifti } from "../registration/nifti";
 import { VIEWS, VIEW_LABELS } from "../views";
 import {
-  boxVoxels, levelFactor, normalize, orthoPlane, pixelToPhys, rasAxis, sampleInto, shapeXYZ, sub, scale, dot, voxel0, windowOf,
+  boxVoxels, levelFactor, orthoPlane, pixelToPhys, rasAxis, sampleInto, shapeXYZ, sub, scale, dot, voxel0, windowOf,
   type Block, type Sampling, type V3,
 } from "./geometry";
 
@@ -444,7 +444,7 @@ on("step", () => {
   }, (al) => {
     app.alignments[al.template] = al;
     const rec = getRecord(app.name, app.info!.levels[0].shape);
-    updateRecord(app.name, { shape0: app.info!.levels[0].shape, alignments: { ...(rec?.alignments ?? {}), [al.template]: al } });
+    updateRecord(app.name, { shape0: app.info!.levels[0].shape, alignments: { ...rec?.alignments, [al.template]: al } });
     emit("alignment");
     const annotate = document.querySelector('#stepbar [data-step="annotate"]') as HTMLElement;
     setStep(annotate.hidden ? "check" : "annotate");

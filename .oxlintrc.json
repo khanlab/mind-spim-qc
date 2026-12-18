@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // oxlint, not ESLint: typescript-eslint does not support TypeScript 7 yet, and
+  // oxlint's type-aware rules (--type-aware, oxlint-tsgolint) run on TypeScript 7.
+  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "env": { "browser": true, "worker": true, "node": true, "es2022": true },
+  // only rules that point at bugs; style is not checked
+  "categories": { "correctness": "error" },
+  "rules": {
+    // an async call nobody awaits loses its error: handle it, or mark it `void` when it handles its own
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-unused-vars": "error",
+
+    // house style, on purpose: comma expressions in tight loops, new Array(n),
+    // spreading ASCII strings (orientation letters), `"a" | string` unions for
+    // autocompletion, helper event fields typed unknown
+    "eslint/no-unused-expressions": "off",
+    "unicorn/no-new-array": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/no-base-to-string": "off",
+    "unicorn/prefer-string-starts-ends-with": "off",
+    // loop flags set by a closure (stop()) look unmodified to the rule
+    "eslint/no-unmodified-loop-condition": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts"],
+      "rules": { "vitest/no-conditional-expect": "off", "typescript/unbound-method": "off" }
+    }
+  ],
+  "ignorePatterns": ["dist", "coverage", "node_modules", "public"]
+}

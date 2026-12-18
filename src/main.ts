@@ -15,7 +15,7 @@ import {
   type Mips,
   type ViewName,
 } from "./views";
-import type { ChannelMetrics, FetchReply, Notice, ReadResult, Request, Source } from "./worker";
+import type { ChannelMetrics, ReadResult, Source } from "./worker";
 import type { AppContext, Marker } from "./panels/context";
 import { ZoomPanel } from "./panels/zooms";
 import { PsfPanel, SIDE_COLORS } from "./panels/psf";
@@ -474,12 +474,14 @@ function startPanels() {
   zoomPanel = new ZoomPanel(ctx, $("zoom-panel"));
   // the segmentation panel offers the zooms' places, kept in step as zooms are added and removed
   zoomPanel.onPlacesChanged = () => dogPanel?.placesChanged();
-  zoomPanel.suggest();
+  zoomPanel.suggest().catch((e) => console.error("automatic zoom places:", e));
   psfPanel = new PsfPanel(ctx, $("psf-panel"));
   dogPanel = new DogPanel(ctx, $("dog-panel"), () => zoomPanel?.places() ?? []);
   correlations = null;
   showMetrics();
-  call<(number | null)[][]>({ type: "correlations" }).then((m) => ((correlations = m), showMetrics()));
+  call<(number | null)[][]>({ type: "correlations" })
+    .then((m) => ((correlations = m), showMetrics()))
+    .catch((e) => console.error("channel correlations:", e));
 }
 
 function showMetrics() {
@@ -547,12 +549,12 @@ $("next-step").onclick = () => setStep("align");
 
 function openFile(file: File) {
   setFolder(null);
-  open({ kind: "file", file }, file.size);
+  void open({ kind: "file", file }, file.size);
 }
 
 function openFolder(f: Folder) {
   setFolder(f);
-  open({ kind: "folder", name: f.name }, null);
+  void open({ kind: "folder", name: f.name }, null);
 }
 
 document.addEventListener("dragover", (e) => {
@@ -604,7 +606,7 @@ $<HTMLFormElement>("open-path").onsubmit = async (e) => {
   const path = $<HTMLInputElement>("open-path-input").value.trim().replace(/^"(.*)"$/, "$1");
   if (!c || !path) return;
   setFolder(null);
-  open({ kind: "helper", address: c.helper.address, path, name: baseName(path) }, null);
+  void open({ kind: "helper", address: c.helper.address, path, name: baseName(path) }, null);
 };
 // `#open=PATH` (the raw tiles page's "Open result"): open that path through the helper
 const openParam = new URLSearchParams(location.hash.replace(/^#/, "")).get("open");
@@ -615,7 +617,7 @@ void initHelper().then((c) => {
   history.replaceState(history.state, "", location.pathname + location.search + (rest.toString() ? `#${rest}` : ""));
   if (!c) return;
   setFolder(null);
-  open({ kind: "helper", address: c.helper.address, path: openParam, name: baseName(openParam) }, null);
+  void open({ kind: "helper", address: c.helper.address, path: openParam, name: baseName(openParam) }, null);
 });
 
 /** Keeps the orientation for the landmark page and later sessions (only on the user's changes). */
