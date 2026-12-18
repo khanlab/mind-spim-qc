@@ -1,8 +1,9 @@
 // End to end with a real `spimprep serve` in headless Chromium: connect from the
 // helper link, find the acquisition with the folder browser, spimprep's check,
-// Stitch, follow the run (state, step, progress, log), QC and its report, the
-// runs panel after a reload, Open result in the viewer, the update panel, and
-// cancelling a second run.
+// add it to the queue (work root), back to the folder list and Back, start the
+// queue, follow the run (state, step, progress, log), QC and its report, the
+// runs panel after a reload, #open=PATH, Open result in the viewer, the update
+// panel, and cancelling a second run.
 //
 //   node scripts/helper-e2e.mjs LINK DATA_DIR BLAZE_NAME OUT_DIR [SETS_FILE] [STAINS]
 //
@@ -72,7 +73,7 @@ try {
   await page.waitForSelector("#app:not([hidden])", { timeout: 120000 });
   await page.waitForFunction(() => /^Read \d+ tiles/.test(document.getElementById("read-status").textContent), null, { timeout: 120000 });
   ok(true, `montage: ${await page.textContent("#read-status")}`);
-  const input = await page.inputValue("#run-input");
+  const input = await page.textContent("#run-input");
   ok(input.endsWith(blazeName), `the run's input is the real path: ${input}`);
   await page.waitForSelector("#checks li.helper", { timeout: 60000 });
   const helperChecks = await page.$$eval("#checks li.helper", (lis) => lis.map((l) => `${l.className}: ${l.textContent}`));
@@ -84,19 +85,49 @@ try {
   const stains = (stainsArg ?? "").split(",").filter(Boolean);
   const stainInputs = page.locator("#run-stains input");
   for (let i = 0; i < stains.length && i < (await stainInputs.count()); i++) await stainInputs.nth(i).fill(stains[i]);
+  ok((await page.inputValue("#run-format")) === "imaris", "Imaris is the default output");
+  await page.selectOption("#run-format", "ome_zarr"); // the viewer opens OME-Zarr
   await page.fill("#run-output", outputPath("e2e.ome.zarr"));
+  const workRoot = outputPath("e2e_workroot");
+  await page.fill("#run-work-root", workRoot);
+  const workText = await page.textContent("#run-work");
+  ok(workText.includes(workRoot) && /e2e_work$/.test(workText), `work folder under the work root: ${workText}`);
+  ok(await page.isChecked("#run-clean"), "intermediate files deleted by default");
   if (setsFile) {
     await page.click("#run-advanced summary");
     await page.fill("#run-set", readFileSync(setsFile, "utf8"));
   }
-  const command = await page.textContent("#run-command");
-  ok(/--set /.test(command) || !setsFile, `command: ${command.slice(0, 120)}…`);
-  ok(await page.isVisible("#run-start"), `stitch button: ${await page.textContent("#run-start")}`);
+  ok(await page.isVisible("#run-start"), `queue button: ${await page.textContent("#run-start")}`);
   const before = await page.$$eval("#runs .run", (rs) => rs.map((r) => r.dataset.id));
   await page.click("#run-start");
   await page.waitForFunction((b) => [...document.querySelectorAll("#runs .run")].some((r) => !b.includes(r.dataset.id)), before, { timeout: 20000 });
   const id = await page.$$eval("#runs .run", (rs, b) => rs.map((r) => r.dataset.id).find((x) => !b.includes(x)), before);
-  ok(!!id, `run ${id} submitted: ${await page.textContent("#run-msg")}`);
+  ok(!!id, `run ${id} added: ${await page.textContent("#run-msg")}`);
+  const runTitle = await runRow(id).locator(".run-title").getAttribute("title");
+  ok(runTitle.includes(`work: ${workRoot}`) && runTitle.includes("--clean-work"), "the run uses the work root and cleans up");
+  await page.waitForTimeout(1000);
+  ok((await runRow(id).getAttribute("data-state")) === "queued", "the run waits in the queue");
+  await page.waitForSelector("#runs .queue-button:not([hidden])", { timeout: 10000 });
+  ok(/Start queue/.test(await page.textContent("#runs .queue-button")), `queue: ${await page.textContent("#runs .queue-text")}`);
+  await shot("e2e_1b_queued");
+
+  // 4b. back to the folder list, then the browser's Back button
+  ok(page.url().includes("#open="), `address has the acquisition: ${decodeURIComponent(new URL(page.url()).hash)}`);
+  await page.click("#run-another");
+  await page.waitForSelector("#drop:not([hidden])", { timeout: 10000 });
+  ok((await page.isHidden("#app")) && !page.url().includes("#open="), "Open another acquisition: back at the folder list");
+  ok(await page.isVisible(`#drop #runs .run[data-id="${id}"]`), "the runs are listed under the folder list");
+  await page.goForward();
+  await page.waitForSelector("#app:not([hidden])", { timeout: 120000 });
+  ok((await page.textContent("#run-input")).endsWith(blazeName), "Forward opens the acquisition again");
+  await page.goBack();
+  await page.waitForSelector("#drop:not([hidden])", { timeout: 10000 });
+  ok(true, "Back returns to the folder list");
+
+  // 4c. start the queue
+  await page.click("#runs .queue-button");
+  await page.waitForFunction((rid) => document.querySelector(`.run[data-id="${rid}"]`)?.dataset.state !== "queued", id, { timeout: 30000 });
+  ok(true, `queue started: ${await page.textContent("#runs .queue-text")}`);
 
   // 5. follow it: states, steps and progress as the events arrive
   const seen = { states: new Set(), steps: new Set(), progress: 0, fills: new Set() };
@@ -151,6 +182,8 @@ try {
   await page.goto(base + "stitch.html");
   await page.waitForSelector(`#runs .run[data-id="${id}"][data-state="done"]`, { timeout: 30000 });
   ok(true, "runs panel lists the finished run after a reload");
+  ok((await page.textContent("#runs .queue-text")).startsWith("Queue empty"), `the queue paused again: ${await page.textContent("#runs .queue-text")}`);
+  ok(!(await import("node:fs")).existsSync(`${workRoot}${sep}e2e_work${sep}raw.zarr`), "intermediate zarrs deleted");
 
   // 8. Open result: the OME-Zarr in the viewer, through /files
   const [viewer] = await Promise.all([context.waitForEvent("page"), runRow(id).locator(".open-result").click()]);
@@ -174,11 +207,13 @@ try {
     ok(true, `update panel: ${(await page.textContent("#helper-update")).slice(0, 100)}`);
   } else ok(/Helper: spimprep/.test(versionText), "no newer spimprep: no update button");
 
-  // 10. cancel a second run
-  await page.locator(`#fs-list li.blaze`, { hasText: blazeName }).locator("button", { hasText: "Open" }).click();
+  // 10. cancel a second run; the acquisition opened from #open=PATH
+  await page.goto(`${base}stitch.html#${new URLSearchParams({ open: outputPath(blazeName) })}`);
   await page.waitForSelector("#app:not([hidden])", { timeout: 120000 });
+  ok(true, "#open=PATH opens the acquisition");
   await page.waitForFunction(() => /^Read \d+ tiles/.test(document.getElementById("read-status").textContent), null, { timeout: 120000 });
   for (let i = 0; i < stains.length && i < (await stainInputs.count()); i++) await stainInputs.nth(i).fill(stains[i]);
+  await page.selectOption("#run-format", "ome_zarr");
   await page.fill("#run-output", outputPath("e2e_cancel.ome.zarr"));
   if (setsFile) {
     if (!(await page.isVisible("#run-set"))) await page.click("#run-advanced summary");
@@ -188,6 +223,8 @@ try {
   await page.click("#run-start");
   await page.waitForFunction((first) => [...document.querySelectorAll("#runs .run")].some((r) => r.dataset.id !== first), id, { timeout: 20000 });
   const id2 = await page.$$eval("#runs .run", (rs, first) => rs.map((r) => r.dataset.id).find((x) => x !== first), id);
+  await page.waitForSelector("#runs .queue-button:not([hidden])", { timeout: 10000 });
+  await page.click("#runs .queue-button");
   await page.waitForSelector(`.run[data-id="${id2}"][data-state="running"]`, { timeout: 60000 });
   await runRow(id2).locator("button", { hasText: "Cancel" }).click();
   await page.waitForSelector(`.run[data-id="${id2}"][data-state="cancelled"]`, { timeout: 120000 });

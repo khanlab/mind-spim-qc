@@ -3,7 +3,7 @@
  * (GET /api/runs/{id}) kept up to date by its events stream. No DOM here, so it
  * is tested in node. Mirrors spimprep_core/serve/runs.py (Progress).
  */
-import type { RunEvent, RunState, RunView } from "./helper";
+import type { QueueState, RunEvent, RunState, RunView } from "./helper";
 
 /** Share of a whole run per step (spimprep_core/serve/runs.py STEP_WEIGHTS). */
 export const STEP_WEIGHTS: Record<string, number> = { import: 0.41, flatfield: 0.12, register: 0.17, fuse: 0.27, qc: 0.03 };
@@ -146,4 +146,18 @@ export function describeQc(qc: RunView["qc"]): string | null {
   const n = qc.n_flags ?? qc.flags?.length ?? 0;
   const flags = qc.flags?.length ? ` (${qc.flags.join(", ")})` : "";
   return `QC: ${n} flag${n === 1 ? "" : "s"}${flags}`;
+}
+
+/**
+ * The queue line of the runs panel and its button: "start" (paused with runs
+ * waiting), "pause" (started, runs left to start) or none.
+ */
+export function describeQueue(q: QueueState): { text: string; action: "start" | "pause" | null } {
+  const waiting = `${q.queued} run${q.queued === 1 ? "" : "s"} waiting`;
+  if (q.mode === "auto") return { text: q.queued ? `Runs start as soon as they are queued (${waiting}).` : "Runs start as soon as they are queued.", action: null };
+  if (q.paused) {
+    if (q.running) return { text: `Queue paused: the running run finishes, ${waiting}.`, action: q.queued ? "start" : null };
+    return q.queued ? { text: `Queue paused: ${waiting}. Start it when you have added all runs.`, action: "start" } : { text: "Queue empty. Add runs, then start the queue.", action: null };
+  }
+  return { text: q.queued ? `Queue running: ${waiting} after the current one.` : "Queue running: the last run.", action: "pause" };
 }

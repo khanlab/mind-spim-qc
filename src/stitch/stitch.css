@@ -68,3 +68,24 @@ aside .runs { margin: 12px 0 0; }
 .report-dialog .report-head { display: flex; gap: 12px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .report-dialog .report-head b { flex: 1; }
 .report-dialog iframe { width: 100%; height: calc(100% - 42px); border: 0; background: #fff; }
+/* start view: the helper's folders and runs first; dropping a folder is view only */
+#drop { max-width: 800px; padding: 24px 32px; border: none; text-align: left; }
+#drop .start-box h2 { margin: 0 0 6px; font-size: 18px; }
+#drop .start-box ol { margin: 6px 0; padding-left: 20px; line-height: 1.7; }
+#drop .open-path { display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }
+#drop .open-path input { flex: 1; min-width: 0; max-width: none; }
+#drop .fs-browser, #drop .runs { max-width: none; }
+.view-only { margin-top: 24px; padding: 14px 18px; border: 2px dashed var(--line); border-radius: 10px; text-align: center; font-size: 13px; color: var(--muted); }
+#drop.over .view-only { border-color: var(--accent); }
+.view-only p { margin: 4px 0; }
+.another { margin-bottom: 8px; }
+aside .check { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; margin: 4px 0; }
+aside .check input { margin-top: 2px; }
+.stitch-off { font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.stitch-off p, .stitch-off ol { margin: 4px 0; }
+.stitch-off ol { padding-left: 18px; }
+#run-input { overflow-wrap: anywhere; font-size: 12px; }
+.queue-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 6px 8px; margin-bottom: 8px; border-radius: 6px; font-size: 12px; border: 1px solid var(--line); }
+.queue-bar[data-state="paused"] { border-color: var(--warn); }
+.queue-bar[data-state="running"] { border-color: #3fb950; }
+.queue-bar button { white-space: nowrap; }

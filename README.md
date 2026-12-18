@@ -4,8 +4,8 @@
 
 Two more pages: **raw tiles** (`stitch.html`, [guide](docs/stitching.md)) checks
 an unstitched UltraMicroscope Blaze folder (tile montage at stage positions,
-`measurementInfo.txt`, full-resolution planes and side views) and writes the
-`spimprep run` command; **install spimprep** (`install.html`) gives the install
+`measurementInfo.txt`, full-resolution planes and side views) and, through a
+local `spimprep serve`, queues it for stitching with spimprep; **install spimprep** (`install.html`) gives the install
 and update commands for the visitor's platform and the latest release on PyPI.
 With a local `spimprep serve` running (opened from the link it prints), every page
 shows the helper's status and can open files by their path on that computer

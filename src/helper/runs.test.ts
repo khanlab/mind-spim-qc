@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { channelNames, parseSets, runCommand, runFormats } from "../stitch/command";
 import { joinChild } from "../stitch/browser";
-import { Helper, HelperError, isNewer, ndjsonLines, type RunEvent, type RunView } from "./helper";
-import { applyEvent, describeQc, describeRun, mergeView, newModel } from "./runs";
+import { Helper, HelperError, isNewer, ndjsonLines, type QueueState, type RunEvent, type RunView } from "./helper";
+import { applyEvent, describeQc, describeQueue, describeRun, mergeView, newModel } from "./runs";
 
 const view = (over: Partial<RunView> = {}): RunView => ({
   id: "r-1",
@@ -207,5 +207,20 @@ describe("mergeView after the stream saw the end", () => {
     applyEvent(m, { seq: 7, t: "", type: "state", state: "done" });
     expect(mergeView(m, view({ state: "running", last_seq: 7 }))).toBe(m);
     expect(mergeView(m, view({ state: "done", last_seq: 7 })).view.state).toBe("done");
+  });
+});
+
+describe("describeQueue", () => {
+  const q = (o: Partial<QueueState>): QueueState => ({ mode: "manual", paused: true, queued: 0, running: 0, ...o });
+  it("offers Start when paused with runs waiting", () => {
+    expect(describeQueue(q({ queued: 2 }))).toEqual({ text: "Queue paused: 2 runs waiting. Start it when you have added all runs.", action: "start" });
+    expect(describeQueue(q({})).action).toBeNull();
+    expect(describeQueue(q({ running: 1, queued: 1 })).action).toBe("start");
+  });
+  it("offers Pause while running", () => {
+    expect(describeQueue(q({ paused: false, running: 1, queued: 1 }))).toEqual({ text: "Queue running: 1 run waiting after the current one.", action: "pause" });
+  });
+  it("has no button in auto mode", () => {
+    expect(describeQueue(q({ mode: "auto", paused: false, queued: 1 })).action).toBeNull();
   });
 });
