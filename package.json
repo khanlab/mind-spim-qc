@@ -19,16 +19,16 @@
   "type": "module",
   "dependencies": {
     "@zarrita/storage": "^0.2.1",
-    "h5wasm": "^0.10.3",
-    "zarrita": "^0.7.6"
+    "h5wasm": "^0.11.1",
+    "zarrita": "^0.7.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^4.1.12",
     "oxlint": "^1.98.0",
     "oxlint-tsgolint": "^7.1.2000",
-    "playwright-core": "^1.65.1",
-    "tsx": "^4.23.15",
+    "playwright-core": "^1.66.0",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vite": "^6.4.6",
     "vitest": "^4.1.12"
