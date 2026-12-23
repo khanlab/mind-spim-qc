@@ -25,7 +25,7 @@ import { renderMetrics } from "./panels/metrics";
 import { folderFromEntry, folderFromFileList, folderFromHandle, type Folder } from "./folders";
 import { call, setFolder } from "./client";
 import { baseName } from "./helper/helper";
-import { initHelper, onHelper } from "./helper/status";
+import { connected, helperAt, onHelper, openAddress } from "./helper/status";
 import { app, emit, setStep, type Step } from "./app";
 import { maskOf } from "./registration/affine";
 import "./landmarks/alignment";
@@ -600,22 +600,26 @@ $<HTMLInputElement>("folder-input").onchange = (e) => {
 
 // with a local spimprep helper: open an image by its path on that computer
 onHelper((c) => ($("open-path").hidden = !c));
-$<HTMLFormElement>("open-path").onsubmit = async (e) => {
+$<HTMLFormElement>("open-path").onsubmit = (e) => {
   e.preventDefault();
-  const c = await initHelper();
+  const c = connected();
   const path = $<HTMLInputElement>("open-path-input").value.trim().replace(/^"(.*)"$/, "$1");
   if (!c || !path) return;
   setFolder(null);
   void open({ kind: "helper", address: c.helper.address, path, name: baseName(path) }, null);
 };
-// `#open=PATH` (the raw tiles page's "Open result"): open that path through the helper
-const openParam = new URLSearchParams(location.hash.replace(/^#/, "")).get("open");
-void initHelper().then((c) => {
+// `#open=PATH&on=HELPER` (the raw tiles page's "Open result"): open that path through that helper
+const { path: openParam, on: openOn } = openAddress();
+void helperAt(openOn).then((c) => {
   if (!openParam) return;
   const rest = new URLSearchParams(location.hash.replace(/^#/, ""));
   rest.delete("open");
+  rest.delete("on");
   history.replaceState(history.state, "", location.pathname + location.search + (rest.toString() ? `#${rest}` : ""));
-  if (!c) return;
+  if (!c) {
+    if (openOn) status(`Could not open ${openParam}: the helper at ${openOn} is not connected.`, true);
+    return;
+  }
   setFolder(null);
   void open({ kind: "helper", address: c.helper.address, path: openParam, name: baseName(openParam) }, null);
 });

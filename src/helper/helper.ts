@@ -40,9 +40,6 @@ export {
   type SourceFolder,
   type UpdateStatus,
 } from "browserlink";
-import { parseFragment, validHost, type HelperAddress } from "browserlink";
-
-const STORAGE_KEY = "spimqc.helper";
 
 export interface HelperVersion extends GenericVersion {
   spimprep_version: string;
@@ -119,42 +116,3 @@ export class Helper extends GenericHelper<HelperVersion, RunView> {
     return super.submitRun(body);
   }
 }
-
-export interface StorageLike {
-  getItem(k: string): string | null;
-  setItem(k: string, v: string): void;
-  removeItem(k: string): void;
-}
-
-/**
- * Takes a helper link out of the address bar into storage. Returns the stored
- * address (from this link or an earlier one in this tab), and whether a link was
- * in the address. Call once when the page loads.
- */
-export function takeAddress(
-  loc: { hash: string; pathname: string; search: string },
-  storage: StorageLike,
-  replace: (url: string) => void,
-): { address: HelperAddress | null; fromLink: boolean; badLink: boolean } {
-  const { address, rest } = parseFragment(loc.hash);
-  const hadLink = rest !== loc.hash;
-  if (hadLink) {
-    replace(loc.pathname + loc.search + rest);
-    if (address) storage.setItem(STORAGE_KEY, JSON.stringify(address));
-  }
-  return { address: address ?? stored(storage), fromLink: hadLink && !!address, badLink: hadLink && !address };
-}
-
-export function stored(storage: StorageLike): HelperAddress | null {
-  try {
-    const a = JSON.parse(storage.getItem(STORAGE_KEY) ?? "null");
-    return a && typeof a.host === "string" && typeof a.token === "string" && validHost(a.host) ? a : null;
-  } catch {
-    return null;
-  }
-}
-
-export function forget(storage: StorageLike) {
-  storage.removeItem(STORAGE_KEY);
-}
-

@@ -178,7 +178,7 @@ try {
   await page.click("#report-dialog .report-head button");
   await shot("e2e_4_done");
 
-  // 7. the runs panel after a reload (connected from this tab's storage)
+  // 7. the runs panel after a reload (connected from this browser's storage)
   await page.goto(base + "stitch.html");
   await page.waitForSelector(`#runs .run[data-id="${id}"][data-state="done"]`, { timeout: 30000 });
   ok(true, "runs panel lists the finished run after a reload");

@@ -1,13 +1,13 @@
 /**
  * Raw Blaze tiles: checks, acquisition summary, tile montage, full-resolution
  * views, and stitching through the spimprep helper (folders opened through it;
- * dropped folders are view only). `#open=PATH` is the open acquisition, so the
- * browser's back button returns to the folder list.
+ * dropped folders are view only). `#open=PATH&on=HELPER` is the open acquisition, so
+ * the browser's back button returns to the folder list.
  */
 
 import { folderFromEntry, folderFromFileList, folderFromHandle, type Folder } from "../folders";
-import { helperFolder, HelperError, type CheckProblem, type CheckResult, type Helper, type SourceFolder } from "../helper/helper";
-import { connected, initHelper, onHelper } from "../helper/status";
+import { helperFolder, HelperError, type CheckProblem, type CheckResult, type SourceFolder } from "../helper/helper";
+import { connected, helperAt, helperNow, helpers, initHelper, onHelper, openAddress, openHash, type Connected } from "../helper/status";
 import { folderBrowser } from "./browser";
 import { runsPanel, type RunsPanel } from "./runs-panel";
 import { fileKey, parseOme, placeTiles, scanBlazeFolder, type BlazeFiles, type OmeInfo, type TilePlacement } from "./blaze";
@@ -28,6 +28,8 @@ interface TileResult {
 
 interface Dataset {
   folder: SourceFolder;
+  /** the helper it was opened through: it is checked and stitched there, whichever one the page uses now */
+  on: Connected | null;
   files: BlazeFiles;
   ome: OmeInfo;
   layout: StackLayout;
@@ -75,7 +77,7 @@ function droppedFolder(folder: Folder): SourceFolder {
   };
 }
 
-async function open(folder: SourceFolder) {
+async function open(folder: SourceFolder, on: Connected | null = null) {
   const gen = ++generation;
   results.clear();
   ownLayouts.clear();
@@ -116,7 +118,7 @@ async function open(folder: SourceFolder) {
     const longest = Math.max(height, width);
     const factor = Math.max(1, Math.ceil(longest / 1600));
     const depths = [0.1, 0.3, 0.5, 0.7, 0.9].map((q) => Math.min(layout.pages - 1, Math.round(q * (layout.pages - 1))));
-    ds = { folder, files, ome, layout, size0: first.size, sources, tiles, height, width, measurement, depths, factor };
+    ds = { folder, on, files, ome, layout, size0: first.size, sources, tiles, height, width, measurement, depths, factor };
 
     const sizes = new Map([...sources].map(([n, f]) => [n, f.size]));
     showChecks(checkAcquisition({ files, ome, measurement, sizes, minimumSize: minimumSize(layout), unplaced }));
@@ -677,10 +679,15 @@ function setupRun() {
   updateRun();
 }
 
+/** Where the work root is remembered: a path of one helper's computer. */
+const workRootKey = () => `workRoot.${ds?.on?.host ?? ""}`;
+
 /** Work root and cleanup: what the user chose last in this browser, else the helper's defaults. */
 function applyHelperDefaults() {
-  const v = connected()?.version;
-  $<HTMLInputElement>("run-work-root").value = store.get("workRoot") ?? v?.work_root ?? "";
+  const v = ds?.on?.version;
+  // (before several helpers it was remembered for all: only right for the only one)
+  const remembered = store.get(workRootKey()) ?? (helpers.list.length === 1 ? store.get("workRoot") : null);
+  $<HTMLInputElement>("run-work-root").value = remembered ?? v?.work_root ?? "";
   const clean = store.get("cleanWork");
   $<HTMLInputElement>("run-clean").checked = clean !== null ? clean === "1" : (v?.clean_work ?? true);
   const stage = store.get("stageIms");
@@ -699,10 +706,11 @@ function applyHelperDefaults() {
 function showStitch() {
   if (!ds) return;
   const c = connected();
-  const can = !!c && !!ds.folder.path;
+  const can = !!ds.on && !!ds.folder.path;
   $("stitch-form").hidden = !can;
   const off = $("stitch-off");
   off.hidden = can;
+  showTarget();
   if (can) return;
   const install = '<a href="./install.html">Install spimprep</a>';
   off.innerHTML = c
@@ -710,6 +718,15 @@ function showStitch() {
        <p>To stitch it, open it from the folder list of the helper: <button type="button" class="secondary" data-another>Open another acquisition</button></p>`
     : `<p>Stitching runs on the computer with the data, through <code>spimprep serve</code>.</p>
        <ol><li>${install} (once).</li><li>Start <code>spimprep serve</code> in a terminal there.</li><li>Open the link it prints, then open this folder from its folder list.</li></ol>`;
+}
+
+/** The queue button, and with several helpers which one it is for. */
+function showTarget() {
+  const on = ds?.on;
+  if (!on) return;
+  const text = on.version.features.includes("queue") ? "Add to queue" : "Stitch on the helper's computer";
+  $("run-start").textContent = helpers.list.length > 1 ? `${text} on ${on.host}` : text;
+  $("run-start").title = `POST /api/runs to spimprep serve at ${on.host}`;
 }
 
 /** "Free: …" from the helper's check, shown after the estimate. */
@@ -738,17 +755,19 @@ function scheduleHelperCheck() {
 }
 
 async function helperCheck() {
-  const c = connected();
+  const on = ds?.on;
   const req = runRequest();
-  if (!c || !ds || !req.input) return;
+  if (!on || !req.input) return;
+  const helper = helperNow(on.host) ?? on.helper;
   const body = { input: req.input, output: req.output || undefined, work: req.work || undefined, formats: req.formats, channels: req.channels ?? undefined };
-  const key = JSON.stringify(body);
+  const key = JSON.stringify([on.host, body]);
   if (key === checked) return;
   checked = key;
   let result: CheckResult;
   try {
-    result = await c.helper.check(body);
+    result = await helper.check(body);
   } catch (e) {
+    if (key !== checked) return;
     checked = "";
     showHelperChecks([{ level: "error", text: `spimprep check: ${(e as Error).message}` }]);
     return;
@@ -783,7 +802,11 @@ function showHelperChecks(items: CheckProblem[], ok = true) {
 
 let runs: RunsPanel | null = null;
 
-async function startRun(helper: Helper) {
+async function startRun() {
+  const on = ds?.on;
+  if (!on) return;
+  // its newest link: it may have been restarted since the folder was opened
+  const helper = helperNow(on.host) ?? on.helper;
   const req = runRequest();
   const button = $<HTMLButtonElement>("run-start");
   const msg = $("run-msg");
@@ -795,8 +818,8 @@ async function startRun(helper: Helper) {
   msg.textContent = "Adding…";
   try {
     const run = await helper.submitRun({ input: req.input, output: req.output, work: req.work || undefined, clean_work: req.clean, formats: req.formats, channels: req.channels, set: req.sets.values });
-    runs?.add(run);
-    const manual = connected()?.version.queue?.mode === "manual";
+    runs?.add(on.host, run);
+    const manual = on.version.queue?.mode === "manual";
     msg.textContent = manual
       ? `Added to the queue (${(run.position ?? 0) + 1} waiting). Add more acquisitions, then press Start queue under Runs.`
       : run.state === "queued" && run.position
@@ -831,7 +854,7 @@ function updateRun(check = true) {
   const est = diskEstimate(rawBytes, format);
   const clean = $<HTMLInputElement>("run-clean").checked;
   $("run-disk").textContent = `Free space needed: about ${formatBytes(est.work)} for the work folder (${clean ? "most of it deleted at the end" : "deletable afterwards"}) and ${formatBytes(est.output)} for the output, estimated from the raw size (${formatBytes(rawBytes)}).${helperDisk} Leave out the stain names to use C00, C01, …`;
-  if (check && connected()) scheduleHelperCheck();
+  if (check && ds.on) scheduleHelperCheck();
 }
 
 // ---- wiring ------------------------------------------------------------------------------
@@ -894,7 +917,7 @@ function wire() {
     updateRun();
   });
   $("run-work-root").addEventListener("input", () => {
-    store.set("workRoot", $<HTMLInputElement>("run-work-root").value.trim());
+    store.set(workRootKey(), $<HTMLInputElement>("run-work-root").value.trim());
     updateRun();
   });
   $("run-clean").addEventListener("input", () => {
@@ -918,22 +941,19 @@ function wire() {
   wireHelper();
 }
 
-// ---- history: #open=PATH is the open acquisition, so Back returns to the folder list ----
+// ---- history: #open=PATH&on=HELPER is the open acquisition, so Back returns to the folder list ----
 
-/** The path in `#open=PATH`, or null. */
-function hashPath(): string | null {
-  return new URLSearchParams(location.hash.replace(/^#/, "")).get("open");
-}
-
-async function openThroughHelper(path: string) {
-  const c = connected();
-  if (!c || !path) return;
+async function openThroughHelper(path: string, on: string | null) {
+  if (!path) return;
   closeDataset();
   status("Listing files…");
   const gen = generation;
   try {
+    const c = await helperAt(on);
+    if (gen !== generation) return;
+    if (!c) return status(on ? `Could not open ${path}: the helper at ${on} is not connected.` : "", !!on);
     const folder = await helperFolder(c.helper, path);
-    if (gen === generation) await open(folder);
+    if (gen === generation) await open(folder, c);
   } catch (err) {
     if (gen === generation) status(`Could not open ${path}: ${err instanceof HelperError ? err.message : (err as Error).message}`, true);
   }
@@ -941,8 +961,11 @@ async function openThroughHelper(path: string) {
 
 /** Opens a helper folder as a new history entry. */
 function navigateTo(path: string) {
-  if (hashPath() !== path) history.pushState({ spimqc: "open" }, "", `#${new URLSearchParams({ open: path })}`);
-  void openThroughHelper(path);
+  const c = connected();
+  if (!c || !path) return;
+  const now = openAddress();
+  if (now.path !== path || now.on !== c.host) history.pushState({ spimqc: "open" }, "", openHash(path, c.host));
+  void openThroughHelper(path, c.host);
 }
 
 function openDropped(folder: Folder) {
@@ -960,9 +983,9 @@ function another() {
 }
 
 function onHistory() {
-  const path = hashPath();
+  const { path, on } = openAddress();
   if (path) {
-    if (ds?.folder.path !== path) void openThroughHelper(path);
+    if (ds?.folder.path !== path || (on && ds.on?.host !== on)) void openThroughHelper(path, on);
     return;
   }
   // no folder in the address (a dropped one can't be opened again)
@@ -976,27 +999,24 @@ function onHistory() {
  */
 function wireHelper() {
   const browser = folderBrowser((p) => navigateTo(p));
+  // with several helpers, say which one
+  const showWhere = () => {
+    const c = connected();
+    $("fs-title").textContent = c && helpers.list.length > 1 ? `Folders on ${c.host}` : "Folders on the helper's computer";
+    showTarget();
+  };
   onHelper((c) => {
     $("start-helper").hidden = !c;
     $("start-nohelper").hidden = !!c;
-    runs?.stop();
-    runs = null;
-    if (ds) {
-      applyHelperDefaults();
-      showStitch();
-    }
+    // an open acquisition stays with its own helper
+    if (ds) showStitch();
     if (!c) return browser.hide();
     void browser.show(c.helper);
-    const queue = c.version.features.includes("queue");
-    if (c.version.features.includes("runs")) runs = runsPanel($("runs"), c.helper, queue);
-    $("run-start").textContent = queue ? "Add to queue" : "Stitch on the helper's computer";
-    $("run-start").title = `POST /api/runs to spimprep serve at ${c.helper.address.host}`;
-    $("run-start").onclick = () => void startRun(c.helper);
-    if (ds) {
-      checked = "";
-      updateRun();
-    }
+    showWhere();
   });
+  helpers.subscribe(showWhere);
+  runs = runsPanel($("runs"), helpers);
+  $("run-start").onclick = () => void startRun();
   $<HTMLFormElement>("open-path").onsubmit = async (e) => {
     e.preventDefault();
     await initHelper();
@@ -1004,8 +1024,8 @@ function wireHelper() {
   };
   window.addEventListener("popstate", onHistory);
   void initHelper().then((c) => {
-    const path = hashPath();
-    if (c && path && !ds) void openThroughHelper(path);
+    const { path, on } = openAddress();
+    if (path && !ds && (c || on)) void openThroughHelper(path, on);
     else if (!path && location.hash === "#tiles") history.replaceState(null, "", location.pathname + location.search);
   });
 }

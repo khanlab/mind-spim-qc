@@ -79,6 +79,8 @@ jobs:
           for _ in $(seq 30); do curl -sf http://localhost:4173/ > /dev/null && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/preview.log"; exit 1
       - run: npm run smoke -- http://localhost:4173 "$RUNNER_TEMP/fixtures" "$RUNNER_TEMP/smoke"
+      # several helpers at once (small fakes of spimprep serve)
+      - run: node scripts/helpers-smoke.mjs http://localhost:4173 "$RUNNER_TEMP/fixtures" "$RUNNER_TEMP/smoke"
 
       - uses: actions/upload-artifact@v7
         if: always()

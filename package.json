@@ -19,6 +19,7 @@
   "type": "module",
   "dependencies": {
     "@zarrita/storage": "^0.2.1",
+    "browserlink": "^0.3.0",
     "h5wasm": "^0.11.1",
     "zarrita": "^0.7.7"
   },

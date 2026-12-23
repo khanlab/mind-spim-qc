@@ -52,10 +52,10 @@ await page.waitForFunction(() => !document.getElementById("side").hidden, null, 
 ok(true, `tile ${await page.textContent("#tile-title")}, side view in ${(Date.now() - t0) / 1000}s`);
 await page.screenshot({ path: `${out}/helper_stitch.png`, fullPage: true });
 
-// 3. another page of the same tab: connected from sessionStorage; an OME-Zarr by path
+// 3. another page of the same tab: connected from localStorage; an OME-Zarr by path
 await page.goto(`${url}/index.html`);
 await page.waitForFunction(() => /Helper: spimprep/.test(document.getElementById("helper-status")?.textContent ?? ""), null, { timeout: 20000 });
-ok(true, "index.html connected without a link (sessionStorage)");
+ok(true, "index.html connected without a link (localStorage)");
 t0 = Date.now();
 await page.fill("#open-path-input", zarr);
 await page.click("#open-path button");
@@ -80,6 +80,7 @@ const rl = createInterface({ input: process.stdin });
 for await (const line of rl) if (line.trim() === "stopped") break;
 rl.close();
 await page.goto(`${url}/stitch.html`);
+await page.click("#helper-status .why");
 await page.waitForSelector("#helper-problem", { timeout: 20000 });
 const u = await page.textContent("#helper-problem");
 ok(/Local network access/.test(u) && /not running/.test(u), `unreachable: ${u.slice(0, 90)}…`);
