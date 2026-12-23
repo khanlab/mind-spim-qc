@@ -37,9 +37,8 @@ await page.waitForSelector("#app:not([hidden])", { timeout: 120000 });
 console.log(`     opened ${blaze} in ${(Date.now() - t0) / 1000}s`);
 await page.waitForFunction(() => /^Read \d+ tiles/.test(document.getElementById("read-status").textContent), null, { timeout: 600000 });
 ok(true, `montage: ${await page.textContent("#read-status")}`);
-const runInput = await page.inputValue("#run-input");
-ok(runInput.endsWith(blaze.split("/").pop()), `command input is the helper's path: ${runInput}`);
-console.log("     command:", await page.textContent("#run-command"));
+const runInput = await page.textContent("#run-input");
+ok(runInput.endsWith(blaze.split("/").pop()), `input is the helper's path: ${runInput}`);
 const box = await page.$eval("#overlay", (c) => {
   const r = c.getBoundingClientRect();
   return [r.x, r.y, r.width, r.height];
