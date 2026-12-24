@@ -14,6 +14,38 @@ and Edge; in Firefox, drag the folder). Browsers don't tell a page where a
 dropped folder is, so dropped folders can't be stitched; the page links to the
 install page instead.
 
+## Example data
+
+Small acquisitions in the Blaze's file format (mouse brain, three channels), to
+try the page and spimprep:
+
+| Dataset | What it is | Download | Unzipped |
+|---|---|---|---|
+| `spim-crop-3um` | Hippocampus and cortex at 3.25 µm, 2 × 3 tiles. Real camera data, cropped; start here. | [.zip](https://zenodo.org/records/25588129/files/spim-crop-3um_tiles.zip?download=1) (197 MB) | 323 MB |
+| `spim-brain-26um` | Whole brain, 26 µm, 3 × 3 tiles. Cut from a stitched scan, with known offsets and shading added. | [.zip](https://zenodo.org/records/25588129/files/spim-brain-26um_tiles.zip?download=1) (212 MB) | 397 MB |
+| `spim-brain-13um` | The same whole brain, finer (13 µm), 3 × 3 tiles. | [.zip](https://zenodo.org/records/25588129/files/spim-brain-13um_tiles.zip?download=1) (1.7 GB) | 3.2 GB |
+
+1. Download a `.zip` and unzip it, on the computer running `spimprep serve` if
+   you want to stitch it.
+2. Drop the `tiles` folder inside it onto the page, or open that folder from the
+   folder list when the helper is connected.
+3. To stitch it, name the stains (`Abeta`, `CD31`, `Iba1` for the crop; `Abeta`,
+   `CD31`, `YoPro` for the brains). The tiles overlap by only 40–96 pixels, too
+   few for the default registration binning of 4, so add this line under
+   *Advanced settings* (use 2 instead of 1 for `spim-brain-13um`):
+
+   ```
+   registration.registration_binning={"z": 1, "y": 1, "x": 1}
+   ```
+
+   In a terminal, this is `--binning 1`:
+
+   ```bash
+   spimprep run spim-crop-3um_tiles/tiles crop.ome.zarr --channels Abeta CD31 Iba1 --binning 1
+   ```
+
+More files and details: [Zenodo](https://doi.org/10.5281/zenodo.25588128) (CC BY 4.0).
+
 ## What it reads
 
 Only a few planes are read, never whole files. The Blaze files are

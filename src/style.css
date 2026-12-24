@@ -19,6 +19,12 @@ h3 { font-size: 13px; margin: 16px 0 6px; text-transform: uppercase; letter-spac
 .sub, .hint { color: var(--muted); font-size: 12px; }
 .drop { margin: 40px auto; max-width: 560px; padding: 40px; border: 2px dashed var(--line); border-radius: 10px; text-align: center; }
 .drop.over { border-color: var(--accent); }
+.examples { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); text-align: left; }
+.examples table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.examples th { color: var(--muted); font-weight: normal; }
+.examples th, .examples td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.examples th:not(:first-child), .examples td:not(:first-child) { white-space: nowrap; }
+.examples a { color: var(--accent); }
 .status { color: var(--muted); min-height: 1.4em; }
 .status.error { color: #ff6b6b; }
 button, .button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; display: inline-block; }
