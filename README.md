@@ -88,8 +88,9 @@ them). Otherwise a preset is chosen from what wrote the file
 |---|---|
 | Imaris Stitcher / Viewer | `RAI` |
 | ImarisConvert (single Blaze tile) | `RPI` |
+| SPIMprep | `RPI` |
 
-Based on two scans of one brain: a 4x scan stitched in Imaris and a 1x scan converted with ImarisConvert.
+The first two are based on two scans of one brain: a 4x scan stitched in Imaris and a 1x scan converted with ImarisConvert.
 
 ## Checking without a browser
 

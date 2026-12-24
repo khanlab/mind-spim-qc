@@ -5,6 +5,7 @@ import {
   isValid,
   mirrorLR,
   orientationsWithHandedness,
+  presetsFor,
   rasAxisMap,
   rotate,
 } from "./orientation";
@@ -79,5 +80,23 @@ describe("orientation strings", () => {
       { imageAxis: 0, flip: true },
       { imageAxis: 1, flip: true },
     ]);
+  });
+});
+
+describe("starting preset", () => {
+  it.each([
+    ["Imaris Viewer x64", "imaris-stitched", "RAI"],
+    ["ImarisConvert 10.2.0", "imaris-convert", "RPI"],
+    ["SPIMprep", "spimprep", "RPI"],
+  ])("Imaris file written by %s", (Creator, id, orientation) => {
+    expect(presetsFor("imaris", { Creator }).suggested).toMatchObject({ id, orientation });
+  });
+
+  it("Imaris file without a Creator", () => {
+    expect(presetsFor("imaris", {}).suggested.id).toBe("imaris-stitched");
+  });
+
+  it("the orientation stored in the file comes first", () => {
+    expect(presetsFor("imaris", { Creator: "SPIMprep" }, "LAI").suggested).toMatchObject({ id: "file", orientation: "LAI" });
   });
 });
