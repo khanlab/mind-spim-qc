@@ -55,6 +55,19 @@
           <input id="folder-input" type="file" webkitdirectory hidden />
         </div>
       </div>
+      <section id="examples" class="examples">
+        <h2>No data at hand? Try an example</h2>
+        <p>Download a dataset and unzip it, then drop the <code>tiles</code> folder inside it here. To stitch it, unzip it on the computer running <code>spimprep serve</code> and open that <code>tiles</code> folder from the folder list.</p>
+        <table>
+          <thead><tr><th>Dataset</th><th>Raw tiles</th></tr></thead>
+          <tbody>
+            <tr><td><b>spim-crop-3um</b><br />Hippocampus and cortex at 3.25 µm, 2 × 3 tiles. Real camera data, cropped; start here.</td><td><a href="https://zenodo.org/records/25588129/files/spim-crop-3um_tiles.zip?download=1">.zip</a> <span class="hint">197 MB</span></td></tr>
+            <tr><td><b>spim-brain-26um</b><br />Whole brain, 26 µm, 3 × 3 tiles. Cut from a stitched scan, with known offsets and shading added.</td><td><a href="https://zenodo.org/records/25588129/files/spim-brain-26um_tiles.zip?download=1">.zip</a> <span class="hint">212 MB</span></td></tr>
+            <tr><td><b>spim-brain-13um</b><br />The same whole brain, finer (13 µm), 3 × 3 tiles.</td><td><a href="https://zenodo.org/records/25588129/files/spim-brain-13um_tiles.zip?download=1">.zip</a> <span class="hint">1.7 GB</span></td></tr>
+          </tbody>
+        </table>
+        <p class="hint">Mouse brain, three channels each, in the Blaze's file format. These tiles are small, so stitching needs a <a href="https://github.com/khanlab/mind-spim-qc/blob/main/docs/stitching.md#example-data" target="_blank" rel="noopener">finer registration setting</a>. All files, checksums and details: <a href="https://doi.org/10.5281/zenodo.25588128" target="_blank" rel="noopener">Zenodo</a> (CC BY 4.0).</p>
+      </section>
     </section>
 
     <main id="app" class="stitch" hidden>

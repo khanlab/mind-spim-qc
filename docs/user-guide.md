@@ -22,6 +22,23 @@ Not stitched yet? The [raw tiles page](stitching.md) checks the Blaze tiles
 and gives the spimprep command; with `spimprep serve` running on the computer
 with the data, it also stitches from the page and opens the result here.
 
+### Example data
+
+No image at hand? Download one of these (mouse brain, three channels, already
+stitched) and open it as above. The two formats hold the same image.
+
+| Dataset | What it is | OME-Zarr | Imaris |
+|---|---|---|---|
+| `spim-brain-26um` | Whole brain, 26 µm. Small and quick; start here. | [.ozx](https://zenodo.org/records/25588129/files/spim-brain-26um.ozx?download=1) (122 MB) | [.ims](https://zenodo.org/records/25588129/files/spim-brain-26um.ims?download=1) (149 MB) |
+| `spim-crop-3um` | Hippocampus and cortex at 3.25 µm. Shows cells and plaques. | [.ozx](https://zenodo.org/records/25588129/files/spim-crop-3um.ozx?download=1) (151 MB) | [.ims](https://zenodo.org/records/25588129/files/spim-crop-3um.ims?download=1) (181 MB) |
+| `spim-brain-13um` | The same whole brain, finer (13 µm). | [.ozx](https://zenodo.org/records/25588129/files/spim-brain-13um.ozx?download=1) (952 MB) | [.ims](https://zenodo.org/records/25588129/files/spim-brain-13um.ims?download=1) (1.2 GB) |
+
+Don't unzip the `.ozx`. All of them are `RPI`: the `.ozx` files store this; for an
+`.ims` file, check that the page shows `RPI` and set it if not. More files and
+details: [Zenodo](https://doi.org/10.5281/zenodo.25588128) (CC BY 4.0).
+
+### While it opens
+
 A progress bar shows while the overview is read (a few seconds to a minute,
 depending on the image and the disk). Large files are fine: only a small part
 of the file is read.
