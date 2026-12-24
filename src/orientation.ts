@@ -148,11 +148,10 @@ export function presetsFor(
     const fromFile = { id: "file", label: "Stored in the file", orientation: fileOrientation };
     return { presets: [fromFile, ...PRESETS], suggested: fromFile };
   }
-  const id =
-    format === "imaris"
-      ? /ImarisConvert/i.test(metadata.Creator ?? "")
-        ? "imaris-convert"
-        : "imaris-stitched"
-      : "spimprep";
+  const creator = metadata.Creator ?? "";
+  let id = "spimprep";
+  if (format === "imaris" && !/SPIMprep/i.test(creator)) {
+    id = /ImarisConvert/i.test(creator) ? "imaris-convert" : "imaris-stitched";
+  }
   return { presets: PRESETS, suggested: PRESETS.find((p) => p.id === id)! };
 }
