@@ -21,8 +21,6 @@ import {
   isWindowsPath,
   joinPath,
   parseFragment,
-  stored,
-  takeAddress,
   validHost,
   type HelperVersion,
 } from "./helper";
@@ -148,27 +146,6 @@ describe("helper link", () => {
     for (const h of ["evil.example:443", "127.0.0.1", "127.0.0.2:80", "127.0.0.1:99999", "127.0.0.1:80/x", "localhost.evil.example:80"])
       expect(validHost(h)).toBe(false);
     expect(parseFragment("#helper=evil.example:443&token=t").address).toBeNull();
-  });
-
-  it("moves the link into session storage and out of the address bar", () => {
-    const store = new Map<string, string>();
-    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
-    const replaced: string[] = [];
-    const r = takeAddress({ hash: "#helper=127.0.0.1:8765&token=abc", pathname: "/mind-spim-qc/stitch.html", search: "" }, storage, (u) => replaced.push(u));
-    expect(r).toEqual({ address: { host: "127.0.0.1:8765", token: "abc" }, fromLink: true, badLink: false });
-    expect(replaced).toEqual(["/mind-spim-qc/stitch.html"]);
-    // another page of the same tab: from storage, the address bar untouched
-    const r2 = takeAddress({ hash: "", pathname: "/mind-spim-qc/index.html", search: "?a=1" }, storage, (u) => replaced.push(u));
-    expect(r2.address).toEqual({ host: "127.0.0.1:8765", token: "abc" });
-    expect(r2.fromLink).toBe(false);
-    expect(replaced).toHaveLength(1);
-    // a bad link is removed and reported, the stored helper kept
-    const r3 = takeAddress({ hash: "#helper=evil.example:1&token=x", pathname: "/p", search: "" }, storage, (u) => replaced.push(u));
-    expect(r3.badLink).toBe(true);
-    expect(r3.address?.host).toBe("127.0.0.1:8765");
-    expect(replaced[1]).toBe("/p");
-    store.set("spimqc.helper", "not json");
-    expect(stored(storage)).toBeNull();
   });
 });
 

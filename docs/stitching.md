@@ -65,12 +65,29 @@ spimprep serve
 
 It prints a link to this page. Open the link (in Chrome, Edge or Firefox): the
 header then shows **Helper: spimprep … · cores · memory · GPU** on every page of
-this tab, and the start pages get a box to **open a folder or file by its
+this site, and the start pages get a box to **open a folder or file by its
 path** on that computer:
 
 - raw tiles: an acquisition folder (e.g. `D:\data\brain1`);
 - stitched images: an `.ome.zarr` folder, an `.ozx` or a NIfTI file (Imaris
   `.ims` files still have to be dropped).
+
+#### Several computers
+
+Open the links of several helpers to use them all, for example this computer and
+a workstation or cluster node through an SSH tunnel. The header then lists them:
+
+- click one to use it: *Folders on …* shows its folders. A link you just opened
+  is used at once;
+- the runs of all of them are in one list, each with its helper, and each helper
+  has its own queue. **Open result** reads the result through the helper that
+  has the run;
+- an acquisition is always checked and stitched on the helper it was opened from,
+  which the button names (*Add to queue on 127.0.0.1:8766*).
+
+This browser remembers the helpers until you press **forget** (or ×). One that
+isn't running is shown in grey; **why?** says what to do. A restarted helper has
+a new link, which replaces the old one.
 
 ### Stitch from this page
 
