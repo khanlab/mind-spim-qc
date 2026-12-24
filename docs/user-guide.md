@@ -33,8 +33,7 @@ stitched) and open it as above. The two formats hold the same image.
 | `spim-crop-3um` | Hippocampus and cortex at 3.25 µm. Shows cells and plaques. | [.ozx](https://zenodo.org/records/25588129/files/spim-crop-3um.ozx?download=1) (151 MB) | [.ims](https://zenodo.org/records/25588129/files/spim-crop-3um.ims?download=1) (181 MB) |
 | `spim-brain-13um` | The same whole brain, finer (13 µm). | [.ozx](https://zenodo.org/records/25588129/files/spim-brain-13um.ozx?download=1) (952 MB) | [.ims](https://zenodo.org/records/25588129/files/spim-brain-13um.ims?download=1) (1.2 GB) |
 
-Don't unzip the `.ozx`. All of them are `RPI`: the `.ozx` files store this; for an
-`.ims` file, check that the page shows `RPI` and set it if not. More files and
+Don't unzip the `.ozx`. The orientation of all of them is `RPI`. More files and
 details: [Zenodo](https://doi.org/10.5281/zenodo.25588128) (CC BY 4.0).
 
 ### While it opens
