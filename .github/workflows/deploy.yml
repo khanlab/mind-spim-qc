@@ -32,7 +32,7 @@ jobs:
       # the build uses relative paths, so the site works at any URL path
       - run: npm run build
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
